@@ -1831,6 +1831,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
   bool _showAllOptions = false;
   bool _isLoadingCatalog = true;
   String? _catalogError;
+  String? _suggestionLoadError;
 
   @override
   void initState() {
@@ -1857,6 +1858,8 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
     setState(() {
       _isLoadingCatalog = true;
       _catalogError = null;
+      _suggestionLoadError = null;
+      _suggestedCriteria.clear();
     });
     try {
       final catalog = await repository.loadSubcategory(
@@ -1901,6 +1904,45 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
         );
       }).toList();
 
+      // Suggestions come from real user_personal_criteria data via an
+      // admin-only Supabase RPC. A suggestion is not a catalog criterion
+      // until the admin explicitly selects ADD.
+      List<_Suggestion> suggestions = [];
+      String? suggestionLoadError;
+      try {
+        final userSuggestions = await repository.loadSuggestedCriteria(
+          category: _category,
+          subcategory: widget.subcategory,
+        );
+
+        final existingNames = criteria
+            .map((item) => _displayCriterionName(item.name).toLowerCase().trim())
+            .toSet();
+        suggestions = userSuggestions
+            .where(
+              (item) => !existingNames.contains(
+                _displayCriterionName(item.name).toLowerCase().trim(),
+              ),
+            )
+            .map(
+              (item) => _Suggestion(
+                name: item.name,
+                users: item.users,
+                // Personal criteria currently store no unit or type. The
+                // admin selects both before accepting a suggestion.
+                unit: '',
+                category: item.users >= 2 ? 'Popular' : 'New',
+              ),
+            )
+            .toList();
+      } catch (error) {
+        // A suggestion read failure must not block the main catalog CRUD.
+        debugPrint('Could not load user suggestions: $error');
+        suggestionLoadError = 'Could not load user suggestions. '
+            'Please check admin access and retry.';
+      }
+      if (!mounted) return;
+
       setState(() {
         _criteria
           ..clear()
@@ -1908,6 +1950,15 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
         _options
           ..clear()
           ..addAll(options);
+        _suggestedCriteria
+          ..clear()
+          ..addAll(suggestions);
+        _suggestionLoadError = suggestionLoadError;
+        _selectedSuggestionCategory = suggestions.any(
+          (item) => item.category == 'Popular',
+        )
+            ? 'Popular'
+            : 'New';
         _isLoadingCatalog = false;
       });
     } catch (error) {
@@ -2204,7 +2255,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
             crossAxisCount: 2,
             crossAxisSpacing: 12,
             mainAxisSpacing: 14,
-            childAspectRatio: 0.88,
+            childAspectRatio: 1.0,
           ),
           itemBuilder: (context, index) {
             return _criterionCard(_criteria[index]);
@@ -2222,81 +2273,89 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
   Widget _criterionCard(_Criterion criterion) {
     final isBenefit = _englishCriterionType(criterion.type) == 'Benefit';
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE5E8F5),
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(color: Colors.white, width: 1.3),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.13),
-            blurRadius: 7,
-            offset: const Offset(1, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 54,
-                height: 54,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      blurRadius: 5,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Icon(criterion.icon, color: _dark, size: 29),
-              ),
-              const Spacer(),
-              Icon(
-                isBenefit
-                    ? Icons.arrow_upward_rounded
-                    : Icons.arrow_downward_rounded,
-                color: isBenefit ? _green : _orange,
-                size: 30,
+    return Semantics(
+      button: true,
+      label: 'Edit ${_displayCriterionName(criterion.name)} criterion',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _showEditCriterionDialog(criterion),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE5E8F5),
+            borderRadius: BorderRadius.circular(25),
+            border: Border.all(color: Colors.white, width: 1.3),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.13),
+                blurRadius: 7,
+                offset: const Offset(1, 4),
               ),
             ],
           ),
-          const Spacer(),
-          Tooltip(
-            message: _displayCriterionName(criterion.name),
-            child: Text(
-              _displayCriterionName(criterion.name),
-              maxLines: 2,
-              softWrap: true,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.sectionInnerTitle.copyWith(
-                color: _dark,
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 5,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Icon(criterion.icon, color: _dark, size: 29),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    isBenefit
+                        ? Icons.arrow_upward_rounded
+                        : Icons.arrow_downward_rounded,
+                    color: isBenefit ? _green : _orange,
+                    size: 30,
+                  ),
+                ],
               ),
-            ),
+              const Spacer(),
+              Tooltip(
+                message: _displayCriterionName(criterion.name),
+                child: Text(
+                  _displayCriterionName(criterion.name),
+                  maxLines: 2,
+                  softWrap: true,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.sectionInnerTitle.copyWith(
+                    color: _dark,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _criterionDisplayUnit(criterion).isEmpty
+                    ? _englishCriterionType(criterion.type)
+                    : '${_englishCriterionType(criterion.type)} · ${_criterionDisplayUnit(criterion)}',
+                maxLines: 2,
+                softWrap: true,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.smallSemibold.copyWith(
+                  color: AppColors.textTertiary,
+                  fontSize: 10,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            _criterionDisplayUnit(criterion).isEmpty
-                ? _englishCriterionType(criterion.type)
-                : '${_englishCriterionType(criterion.type)} · ${_criterionDisplayUnit(criterion)}',
-            maxLines: 2,
-            softWrap: true,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.smallSemibold.copyWith(
-              color: AppColors.textTertiary,
-              fontSize: 10,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2395,8 +2454,8 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: const Color(0xFFB4A5E8)),
             ),
-            child: const Text(
-              'No suggestions available in this category.',
+            child: Text(
+              _suggestionLoadError ?? 'No suggestions available in this category.',
               textAlign: TextAlign.center,
               style: TextStyle(color: _dark, fontSize: 12),
             ),
@@ -2521,7 +2580,9 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Benefit · ${_englishUnit(suggestion.unit)}',
+                          suggestion.unit.isEmpty
+                              ? 'Set type and unit when adding'
+                              : 'Benefit · ${_englishUnit(suggestion.unit)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.extraSmallSemibold.copyWith(
@@ -3724,6 +3785,275 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
     setState(() {
       _criteria.add(savedCriterion);
     });
+  }
+
+  // Edit a criterion by tapping anywhere on its existing card.
+  // Name/type/unit may change, but the repository retains the original
+  // id_kriteria and atribut_key so option values remain associated.
+  Future<void> _showEditCriterionDialog(_Criterion existing) async {
+    final criterionId = existing.id;
+    if (criterionId == null) {
+      _showCatalogMessage('This criterion cannot be edited without a database ID.');
+      return;
+    }
+
+    final nameController = TextEditingController(text: existing.name);
+    final unitController = TextEditingController(text: existing.unit);
+    bool deleteRequested = false;
+    String selectedType = _englishCriterionType(existing.type) == 'Cost'
+        ? 'Cost'
+        : 'Benefit';
+
+    final result = await showModalBottomSheet<_Criterion>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
+      builder: (sheetContext) {
+        return _SheetControllerOwner(
+          controllers: [nameController, unitController],
+          child: StatefulBuilder(
+            builder: (context, setSheetState) {
+              return _sheetFrame(
+                sheetContext: sheetContext,
+                title: 'Edit Criteria',
+                subtitle:
+                    '${_englishCategoryName(_category)} · ${_englishSubcategoryName(widget.subcategory)}',
+                maxHeightFactor: 0.78,
+                content: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _sheetFieldLabel('Criteria Name'),
+                    const SizedBox(height: 6),
+                    _sheetTextField(
+                      controller: nameController,
+                      hintText: 'Enter criteria name',
+                      textCapitalization: TextCapitalization.words,
+                    ),
+                    const SizedBox(height: 14),
+                    _sheetFieldLabel('Type'),
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _criterionTypeCard(
+                            type: 'Benefit',
+                            selected: selectedType == 'Benefit',
+                            onTap: () {
+                              setSheetState(() => selectedType = 'Benefit');
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: _criterionTypeCard(
+                            type: 'Cost',
+                            selected: selectedType == 'Cost',
+                            onTap: () {
+                              setSheetState(() => selectedType = 'Cost');
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    _sheetFieldLabel('Unit'),
+                    const SizedBox(height: 6),
+                    _sheetTextField(
+                      controller: unitController,
+                      hintText: 'e.g. hours, GB, years',
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 36,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          FocusScope.of(sheetContext).unfocus();
+                          deleteRequested = true;
+                          Navigator.pop(sheetContext);
+                        },
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 17,
+                        ),
+                        label: const Text(
+                          'Delete Criteria',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red,
+                          side: const BorderSide(color: Colors.red, width: 1),
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                footer: _sheetActionButtons(
+                  cancelLabel: 'Cancel',
+                  saveLabel: 'Save Changes',
+                  onCancel: () {
+                    FocusScope.of(sheetContext).unfocus();
+                    Navigator.pop(sheetContext);
+                  },
+                  onSave: () {
+                    final name = nameController.text.trim();
+                    final unit = unitController.text.trim();
+                    if (name.isEmpty || name.length > 150 || unit.isEmpty) {
+                      _showOptionValidationError(
+                        sheetContext,
+                        'Criteria name must contain 1 to 150 characters and unit is required.',
+                      );
+                      return;
+                    }
+                    FocusScope.of(sheetContext).unfocus();
+                    Navigator.pop(
+                      sheetContext,
+                      _Criterion(
+                        id: criterionId,
+                        name: name,
+                        type: selectedType,
+                        unit: unit,
+                        attributeKey: existing.attributeKey,
+                        icon: _iconForCriterion(name),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+
+    if (!mounted) return;
+
+    if (deleteRequested) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Delete Criteria?'),
+          content: Text(
+            'Delete ${_displayCriterionName(existing.name)} from '
+            '${_englishSubcategoryName(widget.subcategory)}? '
+            'This removes the criterion from the catalog, but does not '
+            'erase existing option attribute values. '
+            'Criteria used in user decisions cannot be deleted.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              child: const Text('Delete Criteria'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+
+      final repository = Provider.of<AdminCatalogRepository?>(
+        context,
+        listen: false,
+      );
+      if (repository == null) {
+        _showCatalogMessage('Admin catalog storage is unavailable.');
+        return;
+      }
+
+      try {
+        await repository.deleteCriterion(
+          category: _category,
+          subcategory: widget.subcategory,
+          id: criterionId,
+        );
+        if (!mounted) return;
+        await _loadSubcategoryCatalog();
+        if (mounted && _catalogError == null) {
+          _showCatalogMessage('Criterion deleted successfully.');
+        }
+      } catch (error) {
+        _showCatalogMessage('Could not delete this criterion: $error');
+      }
+      return;
+    }
+
+    if (result == null) return;
+
+    final duplicate = _criteria.any(
+      (item) =>
+          item.id != criterionId &&
+          item.name.trim().toLowerCase() == result.name.toLowerCase(),
+    );
+    if (duplicate) {
+      _showCatalogMessage('This criterion already exists.');
+      return;
+    }
+
+    final nameChanged = existing.name != result.name;
+    final typeChanged = _englishCriterionType(existing.type) != result.type;
+    final unitChanged = existing.unit != result.unit;
+    if (!nameChanged && !typeChanged && !unitChanged) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Save criteria changes?'),
+        content: Text(
+          unitChanged
+              ? 'Changing the unit does not automatically convert values in existing options. Continue only if those values will remain valid.'
+              : 'This change may affect how existing options are compared. Save these criteria changes?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Save Changes'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    final repository = Provider.of<AdminCatalogRepository?>(
+      context,
+      listen: false,
+    );
+    if (repository == null) {
+      _showCatalogMessage('Admin catalog storage is unavailable.');
+      return;
+    }
+
+    try {
+      await repository.updateCriterion(
+        category: _category,
+        subcategory: widget.subcategory,
+        id: criterionId,
+        name: result.name,
+        type: result.type,
+        unit: result.unit,
+      );
+      if (!mounted) return;
+      await _loadSubcategoryCatalog();
+      if (mounted && _catalogError == null) {
+        _showCatalogMessage('Criterion updated successfully.');
+      }
+    } catch (error) {
+      _showCatalogMessage('Could not update this criterion: $error');
+    }
   }
 
   // ============================================================

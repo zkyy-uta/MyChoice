@@ -17,6 +17,33 @@ class SupabaseAdminCatalogRepository implements AdminCatalogRepository {
       );
 
   @override
+  Future<List<AdminSuggestedCriterion>> loadSuggestedCriteria({
+    required String category,
+    required String subcategory,
+  }) async {
+    final subcategoryId = await _subcategoryId(category, subcategory);
+
+    try {
+      final rows = await _client.rpc(
+        'admin_suggested_criteria',
+        params: {'p_subcategory_id': subcategoryId},
+      );
+
+      return (rows as List<dynamic>).map((row) {
+        final item = Map<String, dynamic>.from(row as Map);
+        return AdminSuggestedCriterion(
+          name: item['nama_kriteria'] as String,
+          users: (item['jumlah_users'] as num).toInt(),
+        );
+      }).toList();
+    } on PostgrestException catch (error) {
+      throw Exception(
+        'Failed to load suggested criteria: ${error.message}',
+      );
+    }
+  }
+
+  @override
   Future<AdminSubcategoryCatalog> loadSubcategory({
     required String category,
     required String subcategory,
@@ -107,6 +134,111 @@ class SupabaseAdminCatalogRepository implements AdminCatalogRepository {
     }
   }
 
+  // Update only the criterion metadata; keep its ID and attribute key intact.
+  @override
+  Future<AdminCatalogCriterion> updateCriterion({
+    required String category,
+    required String subcategory,
+    required int id,
+    required String name,
+    required String type,
+    required String unit,
+  }) async {
+    final subcategoryId = await _subcategoryId(category, subcategory);
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty || normalizedName.length > 150) {
+      throw ArgumentError('Criterion name must contain 1 to 150 characters.');
+    }
+
+    final normalizedType = type.trim().toLowerCase();
+    if (normalizedType != 'benefit' && normalizedType != 'cost') {
+      throw ArgumentError('Criterion type must be Benefit or Cost.');
+    }
+
+    try {
+      final existing = await _client
+          .from('criteria')
+          .select('nama_kriteria,atribut_key')
+          .eq('id_kriteria', id)
+          .eq('id_sub_kategori', subcategoryId)
+          .maybeSingle();
+      if (existing == null) {
+        throw StateError('The criterion was not found in this subcategory.');
+      }
+
+      // Legacy criteria without an attribute key can use their name as a
+      // storage key. Renaming one without migrating option data is unsafe.
+      final existingName = existing['nama_kriteria'] as String;
+      final existingKey = existing['atribut_key'] as String?;
+      if ((existingKey == null || existingKey.trim().isEmpty) &&
+          existingName != normalizedName) {
+        throw StateError(
+          'This criterion has no attribute key. Rename requires a data migration.',
+        );
+      }
+
+      final row = await _client
+          .from('criteria')
+          .update({
+            'nama_kriteria': normalizedName,
+            'jenis_kriteria': normalizedType,
+            'satuan': unit.trim().isEmpty ? null : unit.trim(),
+          })
+          .eq('id_kriteria', id)
+          .eq('id_sub_kategori', subcategoryId)
+          .select('id_kriteria,nama_kriteria,jenis_kriteria,satuan,atribut_key')
+          .maybeSingle();
+      if (row == null) {
+        throw StateError('The criterion was not found in this subcategory.');
+      }
+
+      final item = Map<String, dynamic>.from(row);
+      return AdminCatalogCriterion(
+        id: (item['id_kriteria'] as num).toInt(),
+        name: item['nama_kriteria'] as String,
+        type: item['jenis_kriteria'] == 'cost' ? 'Cost' : 'Benefit',
+        unit: item['satuan'] as String? ?? '',
+        attributeKey: item['atribut_key'] as String?,
+      );
+    } on PostgrestException catch (error) {
+      if (error.code == '23505') {
+        throw StateError('This criterion already exists in this subcategory.');
+      }
+      throw Exception('Failed to update the criterion: ${error.message}');
+    }
+  }
+
+  // Deleting a criterion only removes the criteria row. Existing option
+  // attribute JSON is left untouched; the database FK blocks deletion when
+  // the criterion is referenced by decision_criteria.
+  @override
+  Future<void> deleteCriterion({
+    required String category,
+    required String subcategory,
+    required int id,
+  }) async {
+    final subcategoryId = await _subcategoryId(category, subcategory);
+    try {
+      final deletedRows = await _client
+          .from('criteria')
+          .delete()
+          .eq('id_kriteria', id)
+          .eq('id_sub_kategori', subcategoryId)
+          .select('id_kriteria');
+
+      if (deletedRows.isEmpty) {
+        throw StateError('The criterion was not found or cannot be deleted.');
+      }
+    } on PostgrestException catch (error) {
+      if (error.code == '23503') {
+        throw StateError(
+          'This criterion is used in a user decision and cannot be deleted.',
+        );
+      }
+      throw Exception('Failed to delete the criterion: ${error.message}');
+    }
+  }
+
   @override
   Future<String> saveOption({
     required String category,
@@ -192,13 +324,31 @@ class SupabaseAdminCatalogRepository implements AdminCatalogRepository {
           : <String, dynamic>{};
       mergedAttributes.addAll(attributes);
 
+      // Clearing a value in Edit Option must also clear its stored value.
+      // Keep unrelated attribute keys untouched.
+      for (final criterion in criteria) {
+        final value = values[criterion.name]?.trim() ?? '';
+        if (values.containsKey(criterion.name) &&
+            !unavailable.contains(criterion.name) &&
+            value.isEmpty) {
+          final key = criterion.attributeKey ?? _attributeKey(criterion.name);
+          mergedAttributes.remove(key);
+          mergedAttributes.remove(criterion.name); // Legacy name-based keys.
+          if (key == 'harga' || criterion.name.toLowerCase() == 'price') {
+            mergedAttributes.remove('price'); // Legacy price fallback.
+          }
+        }
+      }
+
+      // The edit form submits every criterion, including cleared values.
+      // Other callers may submit only some criteria; preserve all the rest.
       final changedCriteria = criteria
           .where(
             (criterion) =>
                 unavailable.contains(criterion.name) ||
-                (values[criterion.name]?.trim().isNotEmpty ?? false),
+                values.containsKey(criterion.name),
           )
-          .map((criterion) => criterion.name.toLowerCase())
+          .map((criterion) => criterion.name.trim().toLowerCase())
           .toSet();
       final existingSpecifications =
           (existingRow['spesifikasi'] as String? ?? '')
@@ -213,28 +363,32 @@ class SupabaseAdminCatalogRepository implements AdminCatalogRepository {
                     .toLowerCase();
                 return !changedCriteria.contains(criterionName);
               });
-      final priceWasMarkedUnavailable = criteria.any(
+      final priceWasCleared = criteria.any((criterion) {
+        final key = criterion.attributeKey ?? _attributeKey(criterion.name);
+        return (key == 'harga' || criterion.name.toLowerCase() == 'price') &&
+            (unavailable.contains(criterion.name) ||
+                (values.containsKey(criterion.name) &&
+                    (values[criterion.name]?.trim().isEmpty ?? true)));
+      });
+      final ratingWasCleared = criteria.any(
         (criterion) =>
-            unavailable.contains(criterion.name) &&
-            _attributeKey(criterion.name) == 'harga',
-      );
-      final ratingWasMarkedUnavailable = criteria.any(
-        (criterion) =>
-            unavailable.contains(criterion.name) &&
-            criterion.name.toLowerCase() == 'rating',
+            criterion.name.toLowerCase() == 'rating' &&
+            (unavailable.contains(criterion.name) ||
+                (values.containsKey(criterion.name) &&
+                    (values[criterion.name]?.trim().isEmpty ?? true))),
       );
       final payload = _optionPayload(
         subcategoryId: subcategoryId,
         name: normalizedName,
-        price: priceWasMarkedUnavailable
+        price: priceWasCleared
             ? null
             : price ?? (existingRow['harga'] as num?)?.toDouble(),
-        rating: ratingWasMarkedUnavailable
+        rating: ratingWasCleared
             ? null
             : rating ?? (existingRow['rating'] as num?)?.toDouble(),
         specifications: [...existingSpecifications, ...specifications],
         attributes: mergedAttributes,
-        currency: priceWasMarkedUnavailable
+        currency: priceWasCleared
             ? null
             : price == null
             ? existingRow['mata_uang'] as String?
