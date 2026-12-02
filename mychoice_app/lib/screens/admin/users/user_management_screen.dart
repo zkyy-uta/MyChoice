@@ -468,28 +468,37 @@ class _StatusFilterSheetState extends State<_StatusFilterSheet> {
               ),
               child: Column(
                 children: [
-                  CheckboxListTile(
-                    dense: true,
-                    title: const Text('All'),
-                    value: allSelected,
-                    activeColor: AppColors.primaryDark,
-                    onChanged: (value) => _toggleAll(value ?? false),
+                  Material(
+                    color: Colors.transparent,
+                    child: CheckboxListTile(
+                      dense: true,
+                      title: const Text('All'),
+                      value: allSelected,
+                      activeColor: AppColors.primaryDark,
+                      onChanged: (value) => _toggleAll(value ?? false),
+                    ),
                   ),
-                  CheckboxListTile(
-                    dense: true,
-                    title: const Text('Active'),
-                    value: _selection.contains(AdminUserStatus.active),
-                    activeColor: AppColors.primaryDark,
-                    onChanged: (value) =>
-                        _toggleStatus(AdminUserStatus.active, value ?? false),
+                  Material(
+                    color: Colors.transparent,
+                    child: CheckboxListTile(
+                      dense: true,
+                      title: const Text('Active'),
+                      value: _selection.contains(AdminUserStatus.active),
+                      activeColor: AppColors.primaryDark,
+                      onChanged: (value) =>
+                          _toggleStatus(AdminUserStatus.active, value ?? false),
+                    ),
                   ),
-                  CheckboxListTile(
-                    dense: true,
-                    title: const Text('Inactive'),
-                    value: _selection.contains(AdminUserStatus.inactive),
-                    activeColor: AppColors.primaryDark,
-                    onChanged: (value) =>
-                        _toggleStatus(AdminUserStatus.inactive, value ?? false),
+                  Material(
+                    color: Colors.transparent,
+                    child: CheckboxListTile(
+                      dense: true,
+                      title: const Text('Inactive'),
+                      value: _selection.contains(AdminUserStatus.inactive),
+                      activeColor: AppColors.primaryDark,
+                      onChanged: (value) => _toggleStatus(
+                          AdminUserStatus.inactive, value ?? false),
+                    ),
                   ),
                 ],
               ),

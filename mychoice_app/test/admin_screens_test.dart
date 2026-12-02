@@ -19,22 +19,32 @@ void main() {
     expect(find.text('Enami Asa'), findsOneWidget);
     expect(find.text('Bima Sakti'), findsOneWidget);
 
+    // Pencarian menyaring nama.
     await tester.enterText(find.byType(TextField), 'najwa');
     await tester.pump();
     expect(find.text('Najwa Putri'), findsOneWidget);
     expect(find.text('Enami Asa'), findsNothing);
 
-    await tester.tap(find.byTooltip('Filter by status'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(CheckboxListTile, 'Inactive'));
-    await tester.tap(find.text('Apply filter'));
-    await tester.pumpAndSettle();
-
+    // Hapus pencarian → semua pengguna aktif kembali muncul.
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pump();
     expect(find.text('Najwa Putri'), findsOneWidget);
     expect(find.text('Enami Asa'), findsOneWidget);
-    expect(find.text('Bima Sakti'), findsNothing);
+    expect(find.text('Bima Sakti'), findsOneWidget);
+
+    // Filter status ke Inactive → hanya Bima (inactive) yang tampak.
+    // Awalnya "All" terpilih; kosongkan dulu baru pilih Inactive.
+    await tester.tap(find.byTooltip('Filter by status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'All'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Inactive'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply filter'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bima Sakti'), findsOneWidget);
+    expect(find.text('Najwa Putri'), findsNothing);
+    expect(find.text('Enami Asa'), findsNothing);
 
     await tester.binding.setSurfaceSize(null);
   });
