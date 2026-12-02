@@ -11,6 +11,8 @@ import 'package:mychoice_app/core/widgets/basic_daily_decision_limit_dialog.dart
 import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
 import 'package:mychoice_app/features/alternative_management/domain/repositories/personal_alternative_repository.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/repositories/personal_criteria_repository.dart';
+import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
+import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:provider/provider.dart';
 import '../history/history_detail_screen.dart';
@@ -42,6 +44,10 @@ class CreateDecisionScreen extends StatefulWidget {
 class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   static const int _maxComparedCriteria = 6;
 
+  /// Maximum number of options the current plan may compare at once.
+  /// Basic: 3, Premium: 10.
+  int get _maxOptions => widget.isPremium ? 10 : 3;
+
   // Selected values
   String? _selectedCategory;
   String? _selectedSubcategory;
@@ -66,6 +72,19 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   // Option specifications loaded from alternatives_catalog.json
   final Map<String, Map<String, String>> _optionSpecs = {};
+
+  // Catalog rows from Supabase (`catalog_options`) for the selected
+  // subcategory, keyed by the normalized option name. Detail panel reads
+  // specifications, attributes and price from here.
+  final Map<String, KatalogItem> _catalogItems = {};
+  bool _isLoadingCatalogOptions = false;
+  String? _catalogOptionsError;
+
+  // Detail panel for the option the user tapped, plus the scroll controller
+  // used to bring that panel into view.
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _optionDetailKey = GlobalKey();
+  String? _detailOption;
 
   // Default criteria per subcategory (so criteria match the subcategory specs).
   // e.g. Fashion → no Battery; Laptop → Price, RAM, Storage, Weight, etc.
@@ -232,7 +251,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _applyCriteriaForSubcategory(widget.initialSubcategory!);
     }
     if (widget.initialOptions != null) {
-      _selectedOptions.addAll(widget.initialOptions!);
+      _selectedOptions.addAll(widget.initialOptions!.take(_maxOptions));
     }
     if (widget.initialPriorities != null) {
       _priorities.addAll(widget.initialPriorities!);
@@ -249,6 +268,13 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       }
     });
     _loadOptionSpecs();
+    final initialSubcategory = widget.initialSubcategory;
+    if (initialSubcategory != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_loadCatalogOptions(initialSubcategory));
+      });
+    }
   }
 
   Future<void> _loadOptionSpecs() async {
@@ -528,10 +554,34 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     ],
   };
 
-  /// Returns the available options for the currently selected subcategory.
+  /// Options shown for the current subcategory. When `catalog_options` has
+  /// rows for it, only items backed by those rows are listed so every option
+  /// has specifications, attributes and price. The built-in list is the
+  /// fallback when the catalog is unavailable or empty.
   List<String> get _availableOptions {
-    if (_selectedSubcategory == null) return [];
-    return _optionsBySubcategory[_selectedSubcategory!] ?? [];
+    final subcategory = _selectedSubcategory;
+    if (subcategory == null) return [];
+    final catalogItems = _catalogItems.values.toList();
+    if (catalogItems.isEmpty) {
+      return [...?_optionsBySubcategory[subcategory]];
+    }
+
+    final options = <String>[];
+    final usedIds = <String>{};
+    final seenNames = <String>{};
+    for (final label in _optionsBySubcategory[subcategory] ?? const <String>[]) {
+      final item = _catalogItemFor(label);
+      if (item == null) continue;
+      if (!usedIds.add(item.id)) continue;
+      if (!seenNames.add(_optionKey(item.namaPilihan))) continue;
+      options.add(item.namaPilihan);
+    }
+    for (final item in catalogItems) {
+      if (!usedIds.add(item.id)) continue;
+      if (!seenNames.add(_optionKey(item.namaPilihan))) continue;
+      options.add(item.namaPilihan);
+    }
+    return options;
   }
 
   List<String> get _criteriaForPersonalOption {
@@ -565,6 +615,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _personalCriteriaError = null;
       _selectedCriteria.clear();
       _priorities.clear();
+      _detailOption = null;
+      _catalogItems.clear();
+      _catalogOptionsError = null;
+      _isLoadingCatalogOptions = false;
     });
   }
 
@@ -572,6 +626,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     final category = _selectedCategory;
     setState(() {
       _selectedSubcategory = subcategory;
+      _detailOption = null;
+      _catalogItems.clear();
+      _catalogOptionsError = null;
+      _isLoadingCatalogOptions = false;
       _personalOptions.clear();
       _personalOptionsError = null;
       _personalCriteria.clear();
@@ -580,6 +638,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     });
     _applyCriteriaForSubcategory(subcategory);
     unawaited(_loadPersonalOptions(subcategory));
+    unawaited(_loadCatalogOptions(subcategory));
     if (category != null) {
       unawaited(
         _loadPersonalCriteria(category: category, subcategory: subcategory),
@@ -722,7 +781,6 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       );
       if (!exists) {
         newCriteria[criterion] = false;
-        newPriorities[criterion] = 0;
       }
     }
 
@@ -734,13 +792,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     });
   }
 
-  /// Returns a short spec summary string for the given option specs,
-  /// filtered to the keys most relevant for the subcategory.
-  String _specSummaryForSubcategory(
-    Map<String, String> specs,
-    String subcategory,
-  ) {
-    final relevantKeys = switch (subcategory) {
+  /// Criteria labels whose catalog values make up the short spec summary.
+  List<String> _summaryKeysFor(String subcategory) {
+    return switch (subcategory) {
       'Laptop' => ['Processor', 'RAM', 'Storage', 'Battery', 'Price'],
       'Smartphone' => [
         'Processor',
@@ -775,9 +829,89 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Outerwear' => ['Price', 'Warmth', 'Material'],
       _ => ['Price'],
     };
+  }
 
+  /// Converts a criterion label to the `catalog_options.atribut` key,
+  /// e.g. `Screen Size` → `screen_size`, `Price` → `harga`.
+  String _attributeKeyFor(String label) {
+    if (label.trim().toLowerCase() == 'price') return 'harga';
+    return label
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+  }
+
+  String? _catalogValueFor(KatalogItem item, String label) {
+    final value = item.atribut[_attributeKeyFor(label)] ?? item.atribut[label];
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    if (text.toLowerCase() == 'n/a' || text.toLowerCase() == 'null') return null;
+    return text;
+  }
+
+  /// Short spec summary built from a `catalog_options` row: the relevant
+  /// attributes of the subcategory plus its price.
+  String _catalogSpecSummary(KatalogItem item, String subcategory) {
     final parts = <String>[];
-    for (final key in relevantKeys) {
+    for (final label in _summaryKeysFor(subcategory)) {
+      if (label == 'Price') {
+        if (item.harga != null) {
+          parts.add('Price: ${_formatCatalogPrice(item)}');
+        }
+        continue;
+      }
+      final value = _catalogValueFor(item, label);
+      if (value != null) parts.add('$label: $value');
+    }
+    if (parts.isEmpty) {
+      for (final entry in item.atribut.entries) {
+        if (parts.length == 3) break;
+        final value = entry.value?.toString().trim() ?? '';
+        if (value.isEmpty) continue;
+        if (value.toLowerCase() == 'n/a' || value.toLowerCase() == 'null') {
+          continue;
+        }
+        parts.add('${_attributeLabel(entry.key.toString())}: $value');
+      }
+    }
+    return parts.join(' • ');
+  }
+
+  /// Summary shown under an option name. Catalog rows from Supabase win; the
+  /// bundled `alternatives_catalog.json` is only a fallback for options that
+  /// have no catalog row (e.g. personal options).
+  String? _optionSummaryFor(String option) {
+    final subcategory = _selectedSubcategory;
+    if (subcategory == null) return null;
+
+    final item = _catalogItemFor(option);
+    if (item != null) {
+      final summary = _catalogSpecSummary(item, subcategory);
+      if (summary.isNotEmpty) return summary;
+    }
+
+    final specs = _bundledSpecsFor(option);
+    if (specs != null) {
+      final summary = _specSummaryForSubcategory(specs, subcategory);
+      if (summary.isNotEmpty) return summary;
+    }
+
+    if (item != null) {
+      final spesifikasi = (item.spesifikasi ?? '').trim();
+      if (spesifikasi.isNotEmpty) return spesifikasi;
+    }
+    return null;
+  }
+
+  /// Returns a short spec summary string for the bundled option specs,
+  /// filtered to the keys most relevant for the subcategory.
+  String _specSummaryForSubcategory(
+    Map<String, String> specs,
+    String subcategory,
+  ) {
+    final parts = <String>[];
+    for (final key in _summaryKeysFor(subcategory)) {
       final value = specs[key];
       if (value != null && value.isNotEmpty) {
         parts.add('$key: $value');
@@ -787,7 +921,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   void _addOptions(Iterable<String> options) {
-    final maxOptions = widget.isPremium ? 10 : 3;
+    final maxOptions = _maxOptions;
     var addedAny = false;
     var reachedLimit = false;
 
@@ -962,6 +1096,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   void _removeOption(String option) {
     setState(() {
       _selectedOptions.remove(option);
+      if (_detailOption == option) _detailOption = null;
     });
   }
 
@@ -1050,7 +1185,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   void _addManualOptionToSelection(String option) {
-    final maxOptions = widget.isPremium ? 10 : 3;
+    final maxOptions = _maxOptions;
     if (_selectedOptions.length >= maxOptions) {
       _showOptionLimitDialog(maxOptions);
       return;
@@ -1385,6 +1520,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   void dispose() {
     _newCriteriaController.dispose();
     _manualOptionController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -1401,6 +1537,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           centerTitle: true,
         ),
         body: SingleChildScrollView(
+          controller: _scrollController,
           padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1615,6 +1752,412 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     );
   }
 
+  /// Shows the specification panel of [option] and scrolls down to it.
+  void _showOptionDetail(String option) {
+    setState(() => _detailOption = option);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final detailContext = _optionDetailKey.currentContext;
+      if (detailContext == null) return;
+      Scrollable.ensureVisible(
+        detailContext,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+        alignment: 0.1,
+      );
+    });
+  }
+
+  /// Closes the detail panel; unchecking the option keeps both in sync.
+  void _hideOptionDetail(String option) {
+    setState(() {
+      if (_detailOption == option) _detailOption = null;
+      _tappedOptions.remove(option);
+    });
+  }
+
+  /// Full detail of an option: specifications, attributes and price taken
+  /// from the Supabase `catalog_options` table.
+  Widget _buildOptionDetail(String option) {
+    final item = _catalogItemFor(option);
+
+    final specifications = <String>[];
+    if (item != null && (item.spesifikasi ?? '').trim().isNotEmpty) {
+      for (final part in item.spesifikasi!.split(RegExp(r'[;\n]'))) {
+        final text = part.trim();
+        if (text.isNotEmpty && text.toLowerCase() != 'n/a') {
+          specifications.add(text);
+        }
+      }
+    }
+
+    final attributes = <MapEntry<String, String>>[];
+    if (item != null) {
+      for (final entry in item.atribut.entries) {
+        final key = entry.key.toString().trim();
+        final value = entry.value?.toString().trim() ?? '';
+        if (key.isEmpty || value.isEmpty) continue;
+        if (value.toLowerCase() == 'n/a' || value.toLowerCase() == 'null') {
+          continue;
+        }
+        final normalizedKey = key.toLowerCase();
+        if (normalizedKey == 'harga' ||
+            normalizedKey == 'price' ||
+            normalizedKey == 'rating') {
+          continue;
+        }
+        attributes.add(MapEntry(_attributeLabel(key), value));
+      }
+    }
+
+    final hasCatalogData =
+        item != null &&
+        (specifications.isNotEmpty ||
+            attributes.isNotEmpty ||
+            item.harga != null ||
+            item.rating != null);
+    final fallbackSpecs = _bundledSpecsFor(option) ?? const <String, String>{};
+
+    return Container(
+      key: _optionDetailKey,
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.primary20,
+        borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+        border: Border.all(color: AppColors.primary88.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  option,
+                  style: AppTypography.smallSemibold.copyWith(
+                    color: AppColors.textPurple,
+                  ),
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _detailOption = null),
+                child: const Padding(
+                  padding: EdgeInsets.all(AppSpacing.xs),
+                  child: Icon(
+                    Icons.close,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (hasCatalogData) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: [
+                _buildOptionDetailBadge(
+                  'Price',
+                  _formatCatalogPrice(item),
+                ),
+                if (item.rating != null)
+                  _buildOptionDetailBadge(
+                    'Rating',
+                    item.rating!.toStringAsFixed(1),
+                  ),
+              ],
+            ),
+            if (specifications.isNotEmpty) ...[
+              _buildOptionDetailTitle('Specifications'),
+              ...specifications.map(
+                (specification) => Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 5, right: 6),
+                        child: Icon(
+                          Icons.circle,
+                          size: 5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          specification,
+                          style: AppTypography.small.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            if (attributes.isNotEmpty) ...[
+              _buildOptionDetailTitle('Attributes'),
+              ...attributes.map(
+                (attribute) => Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 108,
+                        child: Text(
+                          attribute.key,
+                          style: AppTypography.small.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          attribute.value,
+                          style: AppTypography.smallSemibold.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ] else if (_isLoadingCatalogOptions)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                'Loading item details from the catalog...',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            )
+          else if (_catalogOptionsError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                _catalogOptionsError!,
+                style: AppTypography.small.copyWith(
+                  color: AppColors.error80,
+                ),
+              ),
+            )
+          else if (fallbackSpecs.isNotEmpty) ...[
+            _buildOptionDetailTitle('Specifications'),
+            ...fallbackSpecs.entries.map(
+              (spec) => Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 108,
+                      child: Text(
+                        spec.key,
+                        style: AppTypography.small.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        spec.value,
+                        style: AppTypography.smallSemibold.copyWith(
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                'This item has no catalog specifications, attributes or price '
+                'yet.',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOptionDetailTitle(String title) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: 2),
+    child: Text(
+      title,
+      style: AppTypography.smallSemibold.copyWith(color: AppColors.textPurple),
+    ),
+  );
+
+  Widget _buildOptionDetailBadge(String label, String value) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: AppColors.primary88.withValues(alpha: 0.3)),
+    ),
+    child: Text(
+      '$label: $value',
+      style: AppTypography.small.copyWith(
+        color: AppColors.textPrimary,
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+
+  /// Normalizes an option name so UI labels and catalog rows match.
+  String _optionKey(String name) => name.trim().toLowerCase();
+
+  /// Splits a name into lowercase word tokens, ignoring punctuation.
+  Set<String> _nameTokens(String name) => name
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim()
+      .split(' ')
+      .where((token) => token.isNotEmpty)
+      .toSet();
+
+  /// Brand words that do not identify a model; they are ignored when matching
+  /// a UI label to a catalog row.
+  static const Set<String> _brandTokens = {
+    'apple',
+    'samsung',
+    'google',
+    'huawei',
+    'xiaomi',
+    'poco',
+    'oneplus',
+    'vivo',
+    'oppo',
+    'realme',
+    'lenovo',
+    'asus',
+    'hp',
+    'acer',
+    'msi',
+    'dell',
+    'microsoft',
+    'lg',
+    'benq',
+    'intel',
+    'amd',
+    'nvidia',
+    'corsair',
+    'nzxt',
+    'alienware',
+  };
+
+  /// True when two names describe the same item, ignoring brand prefixes
+  /// (`Apple iPhone 15` vs `iPhone 15`) and punctuation.
+  bool _sameItemName(String a, String b) {
+    final left = _nameTokens(a).difference(_brandTokens);
+    final right = _nameTokens(b).difference(_brandTokens);
+    if (left.isEmpty || right.isEmpty) return false;
+    return left.length == right.length && left.containsAll(right);
+  }
+
+  /// Finds the `catalog_options` row for [option]. Exact names win; a label
+  /// that only differs by its brand prefix also matches, so the details shown
+  /// always describe the same model.
+  KatalogItem? _catalogItemFor(String option) {
+    final exact = _catalogItems[_optionKey(option)];
+    if (exact != null) return exact;
+    for (final item in _catalogItems.values) {
+      if (_sameItemName(option, item.namaPilihan)) return item;
+    }
+    return null;
+  }
+
+  /// Specifications bundled in `alternatives_catalog.json` for [option]; only
+  /// used when the catalog has no row for it.
+  Map<String, String>? _bundledSpecsFor(String option) {
+    final exact = _optionSpecs[option];
+    if (exact != null) return exact;
+    for (final entry in _optionSpecs.entries) {
+      if (_sameItemName(option, entry.key)) return entry.value;
+    }
+    return null;
+  }
+
+  /// Loads the `catalog_options` rows of [subcategory] from Supabase.
+  Future<void> _loadCatalogOptions(String subcategory) async {
+    final repository = Provider.of<KatalogRepository?>(context, listen: false);
+    if (repository == null) return;
+
+    setState(() {
+      _isLoadingCatalogOptions = true;
+      _catalogOptionsError = null;
+    });
+    try {
+      var items = await repository.getBySubKategori(subcategory);
+      if (items.isEmpty) {
+        // The stored subcategory name may differ in casing; match locally.
+        final all = await repository.getKatalog();
+        items = all
+            .where(
+              (item) =>
+                  item.namaSubKategori.toLowerCase() ==
+                  subcategory.toLowerCase(),
+            )
+            .toList();
+      }
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _catalogItems.clear();
+        for (final item in items) {
+          _catalogItems[_optionKey(item.namaPilihan)] = item;
+        }
+        _isLoadingCatalogOptions = false;
+      });
+    } catch (error) {
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _isLoadingCatalogOptions = false;
+        _catalogOptionsError = 'Could not load item details: $error';
+      });
+    }
+  }
+
+  String _attributeLabel(String key) {
+    final text = key.trim().replaceAll(RegExp(r'[_-]+'), ' ');
+    if (text.isEmpty) return text;
+    return text
+        .split(' ')
+        .where((word) => word.isNotEmpty)
+        .map((word) => word[0].toUpperCase() + word.substring(1))
+        .join(' ');
+  }
+
+  /// Formats the catalog price with thousand separators.
+  String _formatCatalogPrice(KatalogItem item) {
+    final harga = item.harga;
+    if (harga == null) return '-';
+    final isWhole = harga.truncateToDouble() == harga;
+    final raw = isWhole ? harga.toStringAsFixed(0) : harga.toStringAsFixed(2);
+    final parts = raw.split('.');
+    final grouped = parts.first.replaceAllMapped(
+      RegExp(r'(\d)(?=(\d{3})+$)'),
+      (match) => '${match[1]}.',
+    );
+    final amount = parts.length > 1 ? '$grouped.${parts[1]}' : grouped;
+    final currency = (item.mataUang ?? '').trim();
+    return currency.isEmpty ? amount : '$currency $amount';
+  }
+
   void _toggleTapOption(String option) {
     setState(() {
       if (_tappedOptions.contains(option)) {
@@ -1776,7 +2319,6 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       setState(() {
         _personalCriteria.add(savedName);
         _selectedCriteria[savedName] = false;
-        _priorities[savedName] = 0;
         _isSavingPersonalCriteria = false;
       });
       if (dialogContext.mounted) {
@@ -1881,17 +2423,28 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           ..._availableOptions.map((option) {
             final isAdded = _selectedOptions.contains(option);
             final isTapped = _tappedOptions.contains(option);
-            final specs = _optionSpecs[option];
-            final specSummary = specs != null && _selectedSubcategory != null
-                ? _specSummaryForSubcategory(specs, _selectedSubcategory!)
-                : null;
+            final specSummary = _optionSummaryFor(option);
             return Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: isAdded ? null : () => _toggleTapOption(option),
-                  borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () {
+                        // Tapping an opened option unchecks it and hides the
+                        // detail panel; tapping again shows it.
+                        if (_detailOption == option) {
+                          _hideOptionDetail(option);
+                          return;
+                        }
+                        if (!isAdded && !isTapped) _toggleTapOption(option);
+                        _showOptionDetail(option);
+                      },
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.md,
@@ -1976,9 +2529,12 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                       ],
                     ),
                   ),
+                  ),
                 ),
-              ),
-            );
+                if (_detailOption == option) _buildOptionDetail(option),
+              ],
+            ),
+          );
           }),
 
           // Manual option input (option not found in catalog)
@@ -2113,14 +2669,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   const SizedBox(height: AppSpacing.md),
                   ..._personalOptions.map((option) {
                     final isSelected = _selectedOptions.contains(option.name);
-                    final specs = _optionSpecs[option.name];
-                    final summary =
-                        specs == null || _selectedSubcategory == null
-                        ? null
-                        : _specSummaryForSubcategory(
-                            specs,
-                            _selectedSubcategory!,
-                          );
+                    final summary = _optionSummaryFor(option.name);
                     return Container(
                       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
                       padding: const EdgeInsets.all(AppSpacing.md),
@@ -2339,8 +2888,22 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   Widget _buildPrioritySliders() {
+    // Hanya kriteria yang dicentang yang masuk ke set prioritas; kriteria baru
+    // yang belum dicentang tidak boleh muncul di sini.
+    final activePriorities = _priorities.entries.where(
+      (entry) => _selectedCriteria[entry.key] ?? false,
+    );
+    if (activePriorities.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Text(
+          'Select at least one criterion to set its priority.',
+          style: AppTypography.small.copyWith(color: AppColors.textSecondary),
+        ),
+      );
+    }
     return Column(
-      children: _priorities.entries.map((entry) {
+      children: activePriorities.map((entry) {
         return Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.lg),
           child: Column(
