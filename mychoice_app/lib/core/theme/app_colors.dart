@@ -7,25 +7,25 @@ class AppColors {
 
   // ==================== BASE COLORS ====================
 
-  /// Primary Gradient (Purple)
-  static const Color primaryGradient = Color(0xFF8B7EF2); // Primary / 88
-  static const Color primaryLight = Color(0xFFB4A7FF); // Light
-  static const Color primaryDark = Color(0xFF5546A0); // Dark
+  /// Primary Gradient (Plum)
+  static const Color primaryGradient = Color(0xFF581447);
+  static const Color primaryLight = Color(0xFF9B7595);
+  static const Color primaryDark = Color(0xFF4F123F);
 
   /// Primary Colors
-  static const Color primary88 = Color(0xFF8B7EF2);
-  static const Color primary80 = Color(0xFFA99AFF);
-  static const Color primary60 = Color(0xFFC7BBFF);
-  static const Color primary40 = Color(0xFFE3DDFF);
-  static const Color primary20 = Color(0xFFF3F1FF);
+  static const Color primary88 = Color(0xFF581447);
+  static const Color primary80 = Color(0xFF75466E);
+  static const Color primary60 = Color(0xFFA47C9E);
+  static const Color primary40 = Color(0xFFCEB8D0);
+  static const Color primary20 = Color(0xFFE2E4F8);
 
   // ==================== SECONDARY COLORS ====================
 
-  /// Secondary (Pink/Magenta)
-  static const Color secondary80 = Color(0xFFFFB6E5);
-  static const Color secondary60 = Color(0xFFFFD1EE);
-  static const Color secondary40 = Color(0xFFFFE8F7);
-  static const Color secondary20 = Color(0xFFFFF5FC);
+  /// Secondary (Warm accent)
+  static const Color secondary80 = Color(0xFFE8A76F);
+  static const Color secondary60 = Color(0xFFF0BD91);
+  static const Color secondary40 = Color(0xFFF8D8B9);
+  static const Color secondary20 = Color(0xFFFDF0E4);
 
   // ==================== NEUTRAL COLORS ====================
 
@@ -69,82 +69,78 @@ class AppColors {
 
   // ==================== BACKGROUND & SURFACE ====================
 
-  /// Background Gradient (Simple - Original)
+  /// Background Gradient
   static const LinearGradient backgroundGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [
-      Color(0xFFB4A7FF), // Light Purple
-      Color(0xFF8B7EF2), // Primary Purple
-    ],
+    colors: [Color(0xFF8C5F83), Color(0xFF581447)],
   );
 
-  /// Soft Gradient Background (Like UI/UX Design)
-  /// Purple top → White center → Purple bottom with blur effect
+  /// Soft lavender-to-grey background for the mobile screens.
   static const LinearGradient softGradientBackground = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
     stops: [0.0, 0.3, 0.7, 1.0],
     colors: [
-      Color(0xFFB4A7FF), // Purple top
-      Color(0xFFF5F3FF), // Very light purple/white
-      Color(0xFFF5F3FF), // Very light purple/white
-      Color(0xFFB4A7FF), // Purple bottom
+      Color(0xFFE2E4F8),
+      Color(0xFFF0F3F5),
+      Color(0xFFF0F3F5),
+      Color(0xFFE2E4F8),
     ],
   );
 
   /// Animated Gradient Colors (for shimmer effect)
   static const List<Color> animatedGradientColors = [
-    Color(0xFFE3DDFF), // Light purple
-    Color(0xFFB4A7FF), // Medium purple
-    Color(0xFF8B7EF2), // Primary purple
-    Color(0xFFB4A7FF), // Medium purple
-    Color(0xFFE3DDFF), // Light purple
+    Color(0xFFE2E4F8),
+    Color(0xFFCEB8D0),
+    Color(0xFF75466E),
+    Color(0xFFCEB8D0),
+    Color(0xFFE2E4F8),
   ];
 
   /// Surface Colors
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceLight = Color(0xFFFAF9FF);
-  static const Color surfaceDark = Color(0xFF5546A0);
+  static const Color surfaceLight = Color(0xFFF0F3F5);
+  static const Color surfaceDark = Color(0xFF4F123F);
 
   /// Card Colors
   static const Color cardBackground = Color(0xFFFFFFFF);
-  static const Color cardBackgroundPurple = Color(0xFFE3DDFF);
-  static const Color cardBackgroundLight = Color(0xFFF8F7FF);
+  static const Color cardBackgroundPurple = Color(0xFFE2E4F8);
+  static const Color cardBackgroundLight = Color(0xFFFCFBFC);
 
   // ==================== TEXT COLORS ====================
 
   /// Text
-  static const Color textPrimary = Color(0xFF212529); // Grey-900
-  static const Color textSecondary = Color(0xFF6C757D); // Grey-600
-  static const Color textTertiary = Color(0xFFADB5BD); // Grey-500
+  static const Color textPrimary = Color(0xFF4F123F);
+  static const Color textSecondary = Color(0xFF6F6870);
+  static const Color textTertiary = Color(0xFFA9A3AB);
   static const Color textWhite = Color(0xFFFFFFFF);
-  static const Color textPurple = Color(0xFF5546A0); // Dark Purple
+  static const Color textPurple = Color(0xFF581447);
 
   // ==================== CATEGORY COLORS ====================
 
   /// Technology
-  static const Color categoryTechnology = Color(0xFF8B7EF2); // Primary
-  static const Color categoryTechnologyLight = Color(0xFFE3DDFF);
+  static const Color categoryTechnology = Color(0xFF75466E);
+  static const Color categoryTechnologyLight = Color(0xFFE2E4F8);
 
   /// Education
-  static const Color categoryEducation = Color(0xFFFF6B9D); // Secondary-ish
-  static const Color categoryEducationLight = Color(0xFFFFE8F7);
+  static const Color categoryEducation = Color(0xFF9B688B);
+  static const Color categoryEducationLight = Color(0xFFF1E4F0);
 
   /// Fashion
-  static const Color categoryFashion = Color(0xFFFFC078); // Warning
-  static const Color categoryFashionLight = Color(0xFFFFF4E6);
+  static const Color categoryFashion = Color(0xFFC47B42);
+  static const Color categoryFashionLight = Color(0xFFFDF0E4);
 
   // ==================== UTILITY ====================
 
   /// Borders
-  static const Color border = Color(0xFFE9ECEF); // Grey-200
-  static const Color borderLight = Color(0xFFF1F3F5); // Grey-100
-  static const Color borderDark = Color(0xFFDEE2E6); // Grey-300
+  static const Color border = Color(0xFFD8D5DF);
+  static const Color borderLight = Color(0xFFEBEAEE);
+  static const Color borderDark = Color(0xFFCCC7D0);
 
   /// Shadows
-  static Color shadow = const Color(0xFF5546A0).withValues(alpha: 0.15);
-  static Color shadowLight = const Color(0xFF8B7EF2).withValues(alpha: 0.08);
+  static Color shadow = const Color(0xFF4F123F).withValues(alpha: 0.15);
+  static Color shadowLight = const Color(0xFF75466E).withValues(alpha: 0.08);
 
   /// Overlay
   static Color overlay = const Color(0xFF000000).withValues(alpha: 0.5);
@@ -156,6 +152,6 @@ class AppColors {
   // ==================== INDICATOR ====================
 
   /// Page Indicators
-  static const Color indicatorActive = Color(0xFF5546A0);
+  static const Color indicatorActive = Color(0xFF581447);
   static const Color indicatorInactive = Color(0xFFDEE2E6);
 }

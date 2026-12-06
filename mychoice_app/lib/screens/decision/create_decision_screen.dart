@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../features/alternative_management/data/datasources/alternative_datasource.dart';
+import '../../features/alternative_management/domain/entities/alternative.dart';
+import '../../features/category_selection/data/datasources/category_datasource.dart';
+import '../../features/category_selection/domain/entities/category.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_spacing.dart';
@@ -23,10 +27,25 @@ class CreateDecisionScreen extends StatefulWidget {
 }
 
 class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
+  static const _categoryIcons = <String, IconData>{
+    'technology': Icons.laptop_mac,
+    'education': Icons.school,
+    'fashion': Icons.checkroom,
+  };
+
+  final _categoryDataSource = MockCategoryDataSource();
+  final _alternativeDataSource = MockAlternativeDataSource();
+
   // Selected values
-  String? _selectedCategory;
-  String? _selectedSubcategory;
+  Category? _selectedCategory;
+  Subcategory? _selectedSubcategory;
   final List<String> _selectedOptions = [];
+  List<Category> _categories = [];
+  List<Alternative> _availableOptions = [];
+  bool _isLoadingCategories = true;
+  bool _isLoadingOptions = false;
+  String? _categoryLoadError;
+  String? _optionsLoadError;
   final Map<String, bool> _selectedCriteria = {
     'Price': true,
     'Performance': true,
@@ -41,40 +60,68 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     'Storage': 15,
   };
 
-  // Available options (mock data)
-  final List<String> _availableOptions = [
-    'ASUS Vivobook 14',
-    'Lenovo IdeaPad Slim 5',
-    'Acer Aspire 5',
-    'HP Pavilion 15',
-    'Dell Inspiron 15',
-  ];
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadCategories());
+  }
 
-  // Categories
-  final Map<String, IconData> _categories = {
-    'Technology': Icons.laptop_mac,
-    'Education': Icons.school,
-    'Fashion': Icons.checkroom,
-  };
+  Future<void> _loadCategories() async {
+    try {
+      final categories = await _categoryDataSource.getCategories();
+      if (!mounted) return;
+      setState(() {
+        _categories = categories;
+        _isLoadingCategories = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _categoryLoadError = error.toString();
+        _isLoadingCategories = false;
+      });
+    }
+  }
 
-  // Subcategories by category
-  final Map<String, List<String>> _subcategories = {
-    'Technology': ['Laptop', 'Smartphone', 'Tablet', 'Monitor', 'PC'],
-    'Education': ['Course', 'Certification', 'Bootcamp', 'University'],
-    'Fashion': ['Dress', 'Shoes', 'Accessories', 'Bags'],
-  };
-
-  void _selectCategory(String category) {
+  void _selectCategory(Category category) {
     setState(() {
       _selectedCategory = category;
-      _selectedSubcategory = null; // Reset subcategory
+      _selectedSubcategory = null;
+      _availableOptions = [];
+      _selectedOptions.clear();
+      _isLoadingOptions = false;
+      _optionsLoadError = null;
     });
   }
 
-  void _selectSubcategory(String subcategory) {
+  void _selectSubcategory(Subcategory subcategory) {
     setState(() {
       _selectedSubcategory = subcategory;
+      _availableOptions = [];
+      _selectedOptions.clear();
+      _isLoadingOptions = true;
+      _optionsLoadError = null;
     });
+    unawaited(_loadSubcategoryOptions(subcategory));
+  }
+
+  Future<void> _loadSubcategoryOptions(Subcategory subcategory) async {
+    try {
+      final options = await _alternativeDataSource.getCatalogAlternatives(
+        subcategory.id,
+      );
+      if (!mounted || _selectedSubcategory?.id != subcategory.id) return;
+      setState(() {
+        _availableOptions = options;
+        _isLoadingOptions = false;
+      });
+    } catch (error) {
+      if (!mounted || _selectedSubcategory?.id != subcategory.id) return;
+      setState(() {
+        _optionsLoadError = error.toString();
+        _isLoadingOptions = false;
+      });
+    }
   }
 
   void _addOption(String option) {
@@ -280,8 +327,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     final shouldCalculate = await showDialog<bool>(
       context: context,
       builder: (_) => _DecisionReviewDialog(
-        category: _selectedCategory,
-        subcategory: _selectedSubcategory,
+        category: _selectedCategory?.name,
+        subcategory: _selectedSubcategory?.name,
         options: List.unmodifiable(_selectedOptions),
         criteria: Map.unmodifiable(_selectedCriteria),
         priorities: Map.unmodifiable(_priorities),
@@ -300,8 +347,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ResultScreen(
-          category: _selectedCategory ?? 'Technology',
-          subcategory: _selectedSubcategory ?? 'Laptop',
+          category: _selectedCategory?.name ?? 'Technology',
+          subcategory: _selectedSubcategory?.name ?? 'Laptop',
         ),
       ),
     );
@@ -414,17 +461,26 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   Widget _buildCategoryCards() {
+    if (_isLoadingCategories) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_categoryLoadError != null) {
+      return Text(
+        'Could not load categories: $_categoryLoadError',
+        style: const TextStyle(color: AppColors.error80),
+      );
+    }
+
     return Row(
-      children: _categories.entries.map((entry) {
-        final isSelected = _selectedCategory == entry.key;
+      children: _categories.map((category) {
         return Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: _CategoryCard(
-              label: entry.key,
-              icon: entry.value,
-              isSelected: isSelected,
-              onTap: () => _selectCategory(entry.key),
+              label: category.name,
+              icon: _categoryIcons[category.id] ?? Icons.category_rounded,
+              isSelected: _selectedCategory?.id == category.id,
+              onTap: () => _selectCategory(category),
             ),
           ),
         );
@@ -433,16 +489,17 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   Widget _buildSubcategoryChips() {
-    final subcategories = _subcategories[_selectedCategory] ?? [];
+    final subcategories =
+        _selectedCategory?.subcategories ?? const <Subcategory>[];
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
-      children: subcategories.map((sub) {
-        final isSelected = _selectedSubcategory == sub;
+      children: subcategories.map((subcategory) {
+        final isSelected = _selectedSubcategory?.id == subcategory.id;
         return _SubcategoryChip(
-          label: sub,
+          label: subcategory.name,
           isSelected: isSelected,
-          onTap: () => _selectSubcategory(sub),
+          onTap: () => _selectSubcategory(subcategory),
         );
       }).toList(),
     );
@@ -482,29 +539,55 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // Available options list
-          ..._availableOptions.map((option) {
-            final isAdded = _selectedOptions.contains(option);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Row(
-                children: [
-                  Expanded(child: Text(option, style: AppTypography.body)),
-                  TextButton(
-                    onPressed: isAdded ? null : () => _addOption(option),
-                    child: Text(
-                      isAdded ? 'Added' : '+ Add',
-                      style: AppTypography.smallSemibold.copyWith(
-                        color: isAdded
-                            ? AppColors.textTertiary
-                            : AppColors.primary88,
+          if (_selectedSubcategory == null)
+            Text(
+              _selectedCategory == null
+                  ? 'Choose a category and subcategory to see matching options.'
+                  : 'Choose a subcategory to see matching options.',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            )
+          else if (_isLoadingOptions)
+            const Center(child: CircularProgressIndicator())
+          else if (_optionsLoadError != null)
+            Text(
+              'Could not load options: $_optionsLoadError',
+              style: const TextStyle(color: AppColors.error80),
+            )
+          else if (_availableOptions.isEmpty)
+            Text(
+              'No catalog options are available for '
+              '${_selectedSubcategory!.name}.',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            )
+          else
+            ..._availableOptions.map((option) {
+              final isAdded = _selectedOptions.contains(option.name);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(option.name, style: AppTypography.body),
+                    ),
+                    TextButton(
+                      onPressed: isAdded ? null : () => _addOption(option.name),
+                      child: Text(
+                        isAdded ? 'Added' : '+ Add',
+                        style: AppTypography.smallSemibold.copyWith(
+                          color: isAdded
+                              ? AppColors.textTertiary
+                              : AppColors.primary88,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          }),
+                  ],
+                ),
+              );
+            }),
 
           // Selected options count
           if (_selectedOptions.isNotEmpty) ...[
@@ -1098,7 +1181,7 @@ class _SubcategoryChip extends StatelessWidget {
           vertical: AppSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: isSelected ? _getColor(label) : Colors.white,
+          color: isSelected ? AppColors.primaryDark : Colors.white,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected ? Colors.transparent : AppColors.border,
@@ -1113,17 +1196,5 @@ class _SubcategoryChip extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  Color _getColor(String label) {
-    // Different colors for each subcategory
-    final colors = [
-      AppColors.primary88,
-      AppColors.categoryEducation,
-      AppColors.secondary80,
-      AppColors.info80,
-      AppColors.categoryTechnology,
-    ];
-    return colors[label.hashCode % colors.length];
   }
 }

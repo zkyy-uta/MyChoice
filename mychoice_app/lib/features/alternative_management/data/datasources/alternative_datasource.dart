@@ -4,37 +4,44 @@ import '../../../alternative_management/domain/entities/alternative.dart';
 
 /// Mock data source for alternatives
 class MockAlternativeDataSource {
+  Future<Map<String, dynamic>>? _catalogFuture;
+
   /// Load alternatives from assets or return mock data
   Future<List<Alternative>> getCatalogAlternatives(String subcategoryId) async {
-    try {
-      // Try to load from assets
-      final jsonString = await rootBundle.loadString(
-        'assets/data/alternatives_catalog.json',
-      );
-      final jsonData = jsonDecode(jsonString) as Map<String, dynamic>;
-      final alternatives = jsonData['alternatives'] as Map<String, dynamic>?;
+    final jsonData = await (_catalogFuture ??= _loadCatalog());
+    final categories = jsonData['categories'] as Map<String, dynamic>?;
+    final subcategory = categories?[subcategoryId] as Map<String, dynamic>?;
+    final alternatives = subcategory?['alternatives'] as List<dynamic>?;
 
-      if (alternatives != null && alternatives.containsKey(subcategoryId)) {
-        final list = alternatives[subcategoryId] as List<dynamic>;
-        return list
-            .map(
-              (item) => Alternative(
-                id: item['id'] as String? ?? '',
-                name: item['name'] as String? ?? '',
-                source: 'catalog',
-                catalogId: item['id'] as String? ?? '',
-                specs: item['specs'] as Map<String, dynamic>? ?? {},
-              ),
-            )
-            .toList();
-      }
-    } catch (e) {
-      // Fallback to mock data if file not found
-      print('Error loading alternatives: $e, using mock data');
+    if (alternatives != null) {
+      return alternatives
+          .map(
+            (item) => Alternative(
+              id: item['id'] as String? ?? '',
+              name: item['name'] as String? ?? '',
+              source: 'catalog',
+              catalogId: item['id'] as String? ?? '',
+              specs: item['specs'] as Map<String, dynamic>? ?? {},
+            ),
+          )
+          .toList();
     }
 
     // Return mock data based on subcategory
     return _getMockAlternatives(subcategoryId);
+  }
+
+  Future<Map<String, dynamic>> _loadCatalog() async {
+    final catalogBytes = await rootBundle.load(
+      'assets/data/alternatives_catalog.json',
+    );
+    final jsonString = utf8.decode(
+      catalogBytes.buffer.asUint8List(
+        catalogBytes.offsetInBytes,
+        catalogBytes.lengthInBytes,
+      ),
+    );
+    return jsonDecode(jsonString) as Map<String, dynamic>;
   }
 
   /// Get mock alternatives based on subcategory

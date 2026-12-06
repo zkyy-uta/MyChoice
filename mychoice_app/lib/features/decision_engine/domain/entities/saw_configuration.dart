@@ -13,7 +13,7 @@ class SAWConfiguration {
   /// Create default configuration
   factory SAWConfiguration.defaultConfig() {
     return SAWConfiguration(
-      version: '1.0',
+      version: '1.1',
       toleranceThreshold: 0.001,
       timestamp: DateTime.now(),
     );

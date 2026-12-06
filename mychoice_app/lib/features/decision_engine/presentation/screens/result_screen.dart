@@ -193,11 +193,9 @@ class _ResultScreenState extends State<ResultScreen> {
                             );
                             return;
                           }
-                          context.read<ComparisonProvider>().buildComparisonView(
-                            result,
-                            matrix,
-                            criteriaMap,
-                          );
+                          context
+                              .read<ComparisonProvider>()
+                              .buildComparisonView(result, matrix, criteriaMap);
                           Navigator.of(context).pushNamed('/comparison');
                         },
                         icon: const Icon(Icons.compare_arrows),
@@ -219,20 +217,11 @@ class _ResultScreenState extends State<ResultScreen> {
                             );
                             return;
                           }
-                          // Derive equal initial weights if not available
-                          final criteriaCount = criteriaMap.length;
-                          final equalWeight = criteriaCount > 0
-                              ? 100.0 / criteriaCount
-                              : 0.0;
-                          final initialWeights = {
-                            for (final id in criteriaMap.keys)
-                              id: equalWeight,
-                          };
                           context.read<SimulationProvider>().initialize(
                             originalResult: result,
                             matrix: matrix,
                             criteriaMap: criteriaMap,
-                            originalWeights: initialWeights,
+                            originalWeights: resultProvider.weights,
                           );
                           Navigator.of(context).pushNamed('/what-if');
                         },
