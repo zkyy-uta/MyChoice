@@ -104,8 +104,28 @@ Map<String, WidgetBuilder> buildAppRoutes() {
     ),
     '/guest-home': (context) => const GuestHomeScreen(),
     '/guest-explore': (context) => const GuestExploreScreen(),
-    '/guest-category-detail': (context) =>
-        const GuestCategoryDetailScreen(categoryName: 'Technology'),
+    '/guest-category-detail': (context) {
+      final args = ModalRoute.of(context)?.settings.arguments;
+      if (args is String && args.trim().isNotEmpty) {
+        return GuestCategoryDetailScreen(categoryName: args);
+      }
+      if (args is Map) {
+        final category = args['category'];
+        final subcategory = args['subcategory'];
+        if (category is String && category.trim().isNotEmpty &&
+            (subcategory == null ||
+                (subcategory is String && subcategory.trim().isNotEmpty))) {
+          return GuestCategoryDetailScreen(
+            categoryName: category,
+            subcategoryName: subcategory as String?,
+          );
+        }
+      }
+      return Scaffold(
+        appBar: AppBar(title: const Text('Explore')),
+        body: const Center(child: Text('No catalogue category selected.')),
+      );
+    },
     '/guest-create-decision': (context) => const GuestCreateDecisionScreen(),
     '/public-catalog': (context) => const Mf04PublicHomeCatalogScreen(),
     '/comparison': userRoute((context) => const ComparisonScreen()),

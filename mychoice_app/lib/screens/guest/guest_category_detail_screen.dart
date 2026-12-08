@@ -3,163 +3,226 @@ import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
+import 'package:mychoice_app/features/katalog/data/repositories/supabase_katalog_repository.dart';
+import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
+import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Guest Category Detail Screen — shows subcategories for a selected category
-/// (e.g. Technology → Laptops, Smartphones, Tablets, etc.)
-class GuestCategoryDetailScreen extends StatelessWidget {
+/// Public catalogue browser. With a subcategory, shows its options directly.
+class GuestCategoryDetailScreen extends StatefulWidget {
   final String categoryName;
+  final String? subcategoryName;
 
-  const GuestCategoryDetailScreen({super.key, required this.categoryName});
+  const GuestCategoryDetailScreen({
+    super.key,
+    required this.categoryName,
+    this.subcategoryName,
+  });
+
+  @override
+  State<GuestCategoryDetailScreen> createState() => _GuestCategoryDetailScreenState();
+}
+
+class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
+  late final KatalogRepository _repository;
+  late Future<List<_CatalogueRow>> _rows;
+
+  bool get _isOptions => widget.subcategoryName != null;
+  String get _title => widget.subcategoryName ?? widget.categoryName;
+
+  @override
+  void initState() {
+    super.initState();
+    _repository = SupabaseKatalogRepository(Supabase.instance.client);
+    _rows = _loadRows();
+  }
+
+  Future<List<_CatalogueRow>> _loadRows() async {
+    try {
+      if (_isOptions) {
+        final items = await _repository.getKatalog(
+          kategori: widget.categoryName,
+          subKategori: widget.subcategoryName,
+        );
+        // Also check the returned labels and avoid repeated catalogue IDs.
+        final seen = <String>{};
+        return items.where((item) =>
+            item.namaKategori == widget.categoryName &&
+            item.namaSubKategori == widget.subcategoryName &&
+            seen.add(item.id)).map((item) => _CatalogueRow(
+              title: item.namaPilihan,
+              icon: _subcategoryIcon(item.namaSubKategori),
+              item: item,
+            )).toList();
+      }
+      final data = await _repository.getOverview();
+      final categoryIds = data.categories
+          .where((category) => category.name == widget.categoryName)
+          .map((category) => category.id).toSet();
+      final subcategories = data.subcategories
+          .where((sub) => categoryIds.contains(sub.categoryId)).toList()
+        ..sort((a, b) => a.id.compareTo(b.id));
+      return subcategories.map((sub) => _CatalogueRow(
+        title: sub.name,
+        icon: _subcategoryIcon(sub.name),
+      )).toList();
+    } catch (error) {
+      debugPrint('Guest catalogue detail load failed: $error');
+      rethrow;
+    }
+  }
+
+  Future<void> _refresh() async {
+    final next = _loadRows();
+    setState(() => _rows = next);
+    try {
+      await next;
+    } catch (_) {
+      // FutureBuilder shows an error and retry action.
+    }
+  }
+
+  Future<void> _openSubcategory(String name) async {
+    await Navigator.of(context).pushNamed(
+      '/guest-category-detail',
+      arguments: {'category': widget.categoryName, 'subcategory': name},
+    );
+    if (mounted) await _refresh();
+  }
+
+  Color get _categoryColor {
+    switch (widget.categoryName.toLowerCase()) {
+      case 'technology': return AppColors.categoryTechnology;
+      case 'education': return AppColors.categoryEducation;
+      case 'fashion': return AppColors.categoryFashion;
+      default: return AppColors.primary88;
+    }
+  }
+
+  String _subcategoryIcon(String name) {
+    switch (name.trim().toLowerCase()) {
+      case 'laptop': case 'laptops': return 'assets/icons/laptop.png';
+      case 'smartphone': case 'smartphones': return 'assets/icons/smartphone.png';
+      case 'tablet': case 'tablets': return 'assets/icons/tablet.png';
+      case 'gaming pc': case 'desktop pc': case 'desktop pcs':
+      case 'processor': case 'graphics card': return 'assets/icons/pc_desktop.png';
+      case 'monitor': case 'monitors': return 'assets/icons/monitor.png';
+    }
+    switch (widget.categoryName.toLowerCase()) {
+      case 'technology': return 'assets/icons/laptop.png';
+      case 'education': return 'assets/icons/education.png';
+      case 'fashion': return 'assets/icons/fashion.png';
+      default: return '';
+    }
+  }
+
+  void _showOption(KatalogItem item) {
+    final specification = item.spesifikasi?.trim();
+    final currency = item.mataUang?.trim() ?? '';
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(item.namaPilihan),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${item.namaKategori} / ${item.namaSubKategori}'),
+              const SizedBox(height: 12),
+              Text(item.harga == null ? 'Price: Not available' :
+                  'Price: $currency ${item.harga}'),
+              const SizedBox(height: 8),
+              Text(item.rating == null ? 'Rating: Not available' :
+                  'Rating: ${item.rating}'),
+              const SizedBox(height: 12),
+              Text(specification == null || specification.isEmpty
+                  ? 'Specifications: Not available' : specification),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'))],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final subcategories = _getSubcategories(categoryName);
-
     return Scaffold(
       body: MobileBackground(
         child: SafeArea(
           child: Column(
             children: [
-              // ── App Bar ────────────────────────────────────────────────
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: Row(
                   children: [
                     GestureDetector(
-                      onTap: () => Navigator.of(context).pop(),
-                      child: Icon(
-                        Icons.arrow_back_ios,
-                        color: AppColors.textPrimary,
-                        size: AppSpacing.iconSm,
-                      ),
+                      onTap: () => Navigator.of(context).maybePop(),
+                      child: Icon(Icons.arrow_back_ios,
+                        color: AppColors.textPrimary, size: AppSpacing.iconSm),
                     ),
                     const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        categoryName,
-                        style: AppTypography.screenTitle.copyWith(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    // Spacer to keep title centered despite back button
+                    Expanded(child: Text(_title,
+                      style: AppTypography.screenTitle.copyWith(
+                        color: AppColors.textPrimary, fontWeight: FontWeight.w800),
+                      textAlign: TextAlign.center)),
                     const SizedBox(width: 40),
                   ],
                 ),
               ),
-
               const SizedBox(height: AppSpacing.sm),
-
-              // Subtitle
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Text(
-                  'Explore ${categoryName.toLowerCase()} alternatives for your needs.',
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
+                child: Text(_isOptions
+                    ? 'Explore available ${_title.toLowerCase()} options.'
+                    : 'Explore ${widget.categoryName.toLowerCase()} alternatives for your needs.',
+                  style: AppTypography.body.copyWith(color: AppColors.textSecondary),
+                  textAlign: TextAlign.center),
               ),
-
               const SizedBox(height: AppSpacing.lg),
-
-              // ── Subcategory List ───────────────────────────────────────
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                  ),
-                  child: Column(
-                    children: [
-                      ...subcategories.map((sub) {
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: AppSpacing.md),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(
-                              AppSpacing.cardRadiusLarge,
+                child: FutureBuilder<List<_CatalogueRow>>(
+                  future: _rows,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snapshot.hasError) {
+                      return Center(child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Unable to load catalogue.'),
+                          TextButton(onPressed: _refresh, child: const Text('Retry')),
+                        ],
+                      ));
+                    }
+                    final rows = snapshot.data ?? const <_CatalogueRow>[];
+                    return RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                        children: [
+                          if (rows.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(AppSpacing.lg),
+                              child: Text(_isOptions ? 'No options available.' :
+                                  'No subcategories available.', textAlign: TextAlign.center),
                             ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.shadowLight,
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () {
-                                // Navigate to item list or decision creation
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text('${sub['title']} selected'),
-                                    duration: const Duration(seconds: 1),
-                                  ),
-                                );
-                              },
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.cardRadiusLarge,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(AppSpacing.md),
-                                child: Row(
-                                  children: [
-                                    // Icon
-                                    Container(
-                                      width: 48,
-                                      height: 48,
-                                      decoration: BoxDecoration(
-                                        color: (sub['color'] as Color)
-                                            .withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Image.asset(
-                                        sub['icon'] as String,
-                                        width: 32,
-                                        height: 32,
-                                        errorBuilder:
-                                            (context, error, stackTrace) {
-                                              return Icon(
-                                                Icons.device_unknown,
-                                                color: sub['color'],
-                                                size: 32,
-                                              );
-                                            },
-                                      ),
-                                    ),
-                                    const SizedBox(width: AppSpacing.md),
-                                    // Content
-                                    Expanded(
-                                      child: Text(
-                                        sub['title'] as String,
-                                        style: AppTypography.sectionInnerTitle
-                                            .copyWith(
-                                              color: AppColors.textPrimary,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ),
-                                    // Arrow
-                                    Icon(
-                                      Icons.arrow_forward_ios,
-                                      color: AppColors.textTertiary,
-                                      size: AppSpacing.iconXs,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                          if (_isOptions && rows.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                              child: Text('${rows.length} available options',
+                                style: AppTypography.small.copyWith(color: AppColors.textSecondary)),
                             ),
-                          ),
-                        );
-                      }),
-
-                      const SizedBox(height: AppSpacing.huge),
-                    ],
-                  ),
+                          ...rows.map(_buildRow),
+                          const SizedBox(height: AppSpacing.huge),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -171,6 +234,8 @@ class GuestCategoryDetailScreen extends StatelessWidget {
         onTap: (index) {
           if (index == 0) {
             Navigator.of(context).pushNamed('/guest-home');
+          } else if (index == 1) {
+            Navigator.of(context).pushNamed('/guest-explore');
           } else if (index == 2) {
             Navigator.of(context).pushNamed('/login');
           }
@@ -179,81 +244,63 @@ class GuestCategoryDetailScreen extends StatelessWidget {
     );
   }
 
-  List<Map<String, dynamic>> _getSubcategories(String category) {
-    switch (category) {
-      case 'Technology':
-        return [
-          {
-            'title': 'Laptops',
-            'icon': 'assets/icons/laptop.png',
-            'color': AppColors.categoryTechnology,
+  Widget _buildRow(_CatalogueRow row) {
+    final item = row.item;
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppSpacing.cardRadiusLarge),
+        boxShadow: [BoxShadow(color: AppColors.shadowLight,
+          blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            if (item == null) {
+              _openSubcategory(row.title);
+            } else {
+              _showOption(item);
+            }
           },
-          {
-            'title': 'Smartphones',
-            'icon': 'assets/icons/smartphone.png',
-            'color': AppColors.categoryTechnology,
-          },
-          {
-            'title': 'Tablets',
-            'icon': 'assets/icons/tablet.png',
-            'color': AppColors.categoryTechnology,
-          },
-          {
-            'title': 'Desktop PCs',
-            'icon': 'assets/icons/pc_desktop.png',
-            'color': AppColors.categoryTechnology,
-          },
-          {
-            'title': 'Monitors',
-            'icon': 'assets/icons/monitor.png',
-            'color': AppColors.categoryTechnology,
-          },
-        ];
-      case 'Education':
-        return [
-          {
-            'title': 'Courses',
-            'icon': 'assets/icons/education.png',
-            'color': AppColors.categoryEducation,
-          },
-          {
-            'title': 'Certifications',
-            'icon': 'assets/icons/education.png',
-            'color': AppColors.categoryEducation,
-          },
-          {
-            'title': 'Internships',
-            'icon': 'assets/icons/education.png',
-            'color': AppColors.categoryEducation,
-          },
-        ];
-      case 'Fashion':
-        return [
-          {
-            'title': 'Shoes',
-            'icon': 'assets/icons/fashion.png',
-            'color': AppColors.categoryFashion,
-          },
-          {
-            'title': 'Bags',
-            'icon': 'assets/icons/fashion.png',
-            'color': AppColors.categoryFashion,
-          },
-          {
-            'title': 'Clothing',
-            'icon': 'assets/icons/fashion.png',
-            'color': AppColors.categoryFashion,
-          },
-          {
-            'title': 'Watches',
-            'icon': 'assets/icons/fashion.png',
-            'color': AppColors.categoryFashion,
-          },
-        ];
-      default:
-        return [];
-    }
+          borderRadius: BorderRadius.circular(AppSpacing.cardRadiusLarge),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
+              children: [
+                Container(
+                  width: 48, height: 48,
+                  decoration: BoxDecoration(
+                    color: _categoryColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: row.icon.isEmpty
+                      ? Icon(Icons.category, color: _categoryColor)
+                      : Image.asset(row.icon, width: 32, height: 32,
+                          errorBuilder: (context, error, stackTrace) =>
+                              Icon(Icons.category, color: _categoryColor, size: 32)),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: Text(row.title,
+                  style: AppTypography.sectionInnerTitle.copyWith(
+                    color: AppColors.textPrimary, fontWeight: FontWeight.w700))),
+                Icon(Icons.arrow_forward_ios, color: AppColors.textTertiary,
+                  size: AppSpacing.iconXs),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+class _CatalogueRow {
+  const _CatalogueRow({required this.title, required this.icon, this.item});
+  final String title;
+  final String icon;
+  final KatalogItem? item;
 }
 
 /// Guest Bottom Navigation — shared across guest screens

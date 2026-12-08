@@ -1,7 +1,11 @@
 import '../entities/katalog_item.dart';
+import '../entities/katalog_overview.dart';
 
 /// Kontrak akses data katalog / barang (publik, tidak milik user tertentu).
 abstract class KatalogRepository {
+  /// Public categories, subcategories, and catalogue coverage.
+  Future<KatalogOverview> getOverview();
+
   /// Semua barang katalog, dengan opsi filter per kategori dan/atau subkategori.
   Future<List<KatalogItem>> getKatalog({String? kategori, String? subKategori});
 

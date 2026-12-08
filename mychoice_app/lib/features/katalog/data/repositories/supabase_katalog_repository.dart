@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/katalog_item.dart';
+import '../../domain/entities/katalog_overview.dart';
 import '../../domain/repositories/katalog_repository.dart';
 
 /// Implementasi katalog menggunakan Supabase (tabel pilihan_katalog + relasi).
@@ -8,6 +9,32 @@ class SupabaseKatalogRepository implements KatalogRepository {
   SupabaseKatalogRepository(this._client);
 
   final SupabaseClient _client;
+
+  /// Reads category metadata and catalogue coverage without requiring login.
+  @override
+  Future<KatalogOverview> getOverview() async {
+    final categoryRows = await _client
+        .from('categories')
+        .select('id_kategori, nama_kategori, deskripsi')
+        .order('id_kategori', ascending: true);
+    final subcategoryRows = await _client
+        .from('subcategories')
+        .select('id_sub_kategori, id_kategori, nama_sub_kategori, '
+            'catalog_options(id_pilihan_katalog)')
+        .order('id_sub_kategori', ascending: true);
+
+    final categories = categoryRows.map(KatalogCategory.fromMap).toList();
+    final categoryIds = categories.map((category) => category.id).toSet();
+    final subcategories = subcategoryRows
+        .map(KatalogSubcategory.fromMap)
+        .where((sub) => categoryIds.contains(sub.categoryId))
+        .toList();
+
+    return KatalogOverview(
+      categories: categories,
+      subcategories: subcategories,
+    );
+  }
 
   List<KatalogItem> _mapRows(List<dynamic> rows) {
     return rows.map((r) {
