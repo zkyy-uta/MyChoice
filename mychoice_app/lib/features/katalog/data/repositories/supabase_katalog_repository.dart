@@ -41,6 +41,14 @@ class SupabaseKatalogRepository implements KatalogRepository {
             mata_uang,
             sumber_url,
             lisensi_data,
+            brand,
+            release_year,
+            source_marketplace,
+            source_store_name,
+            source_product_url,
+            price_checked_at,
+            price_verification_status,
+            price_note,
             subcategories!inner(nama_sub_kategori, categories!inner(nama_kategori))
           ''');
 
@@ -81,6 +89,14 @@ class SupabaseKatalogRepository implements KatalogRepository {
             mata_uang,
             sumber_url,
             lisensi_data,
+            brand,
+            release_year,
+            source_marketplace,
+            source_store_name,
+            source_product_url,
+            price_checked_at,
+            price_verification_status,
+            price_note,
             subcategories!inner(nama_sub_kategori, categories!inner(nama_kategori))
           ''')
           .eq('id_pilihan_katalog', idPilihanKatalog)

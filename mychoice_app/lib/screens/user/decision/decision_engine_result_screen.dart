@@ -231,6 +231,7 @@ class _ResultScreenState extends State<ResultScreen> {
                             matrix: matrix,
                             criteriaMap: criteriaMap,
                             originalWeights: initialWeights,
+                            decisionKey: resultProvider.decisionKey,
                           );
                           Navigator.of(context).pushNamed('/what-if');
                         },

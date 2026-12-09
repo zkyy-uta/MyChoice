@@ -41,8 +41,13 @@ import 'features/decision_engine/data/repositories/decision_engine_repository_im
 import 'features/decision_engine/domain/usecases/calculate_saw_usecase.dart';
 import 'features/decision_engine/presentation/providers/result_provider.dart';
 import 'features/priority_setting/domain/usecases/auto_balance_usecase.dart';
+import 'features/what_if_simulation/data/repositories/supabase_what_if_usage_repository.dart';
+import 'features/what_if_simulation/domain/repositories/what_if_usage_repository.dart';
 import 'features/what_if_simulation/domain/usecases/recalculate_simulation_usecase.dart';
 import 'features/what_if_simulation/presentation/providers/simulation_provider.dart';
+import 'features/dashboard/data/repositories/supabase_dashboard_repository.dart';
+import 'features/dashboard/domain/repositories/dashboard_repository.dart';
+import 'features/dashboard/presentation/providers/dashboard_provider.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> appScaffoldMessengerKey =
@@ -221,6 +226,23 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
             ),
           ),
         ),
+        // Dashboard user (Basic & Premium) – data dari backend
+        Provider<DashboardRepository>(
+          create: (_) => SupabaseDashboardRepository(
+            supabase.Supabase.instance.client,
+          ),
+        ),
+        ChangeNotifierProvider<DashboardProvider>(
+          create: (context) => DashboardProvider(
+            repository: context.read<DashboardRepository>(),
+          ),
+        ),
+        // Kuota What-If (Basic 1x, Premium 3x per keputusan)
+        Provider<WhatIfUsageRepository>(
+          create: (_) => SupabaseWhatIfUsageRepository(
+            supabase.Supabase.instance.client,
+          ),
+        ),
         // Phase 7: What-If Simulation Provider
         ChangeNotifierProvider<SimulationProvider>(
           create: (context) => SimulationProvider(
@@ -228,6 +250,7 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
               repository: context.read<DecisionEngineRepositoryImpl>(),
             ),
             autoBalanceUseCase: AutoBalanceUseCase(),
+            usageRepository: context.read<WhatIfUsageRepository>(),
           ),
         ),
         // Phase 7: Comparison Provider

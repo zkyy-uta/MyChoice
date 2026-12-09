@@ -4,6 +4,7 @@ import 'package:mychoice_app/features/decision_engine/domain/entities/decision_r
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/decision_engine/domain/usecases/calculate_saw_usecase.dart';
 import 'package:mychoice_app/core/errors/app_exception.dart';
+import 'package:mychoice_app/core/utils/decision_key.dart';
 
 /// State enum for calculation progress
 enum CalculationState { idle, loading, loaded, error }
@@ -22,6 +23,10 @@ class ResultProvider extends ChangeNotifier {
   DecisionMatrix? _matrix;
   Map<String, Criterion>? _criteriaMap;
 
+  // Kunci kuota What-If untuk hasil perhitungan ini. Dibuat saat perhitungan
+  // supaya layar hasil yang dibuka ulang memakai kunci yang sama.
+  String? _decisionKey;
+
   // Getters
   DecisionResult? get result => _result;
   CalculationState get state => _state;
@@ -29,6 +34,7 @@ class ResultProvider extends ChangeNotifier {
   String? get errorDetails => _errorDetails;
   DecisionMatrix? get matrix => _matrix;
   Map<String, Criterion>? get criteriaMap => _criteriaMap;
+  String? get decisionKey => _decisionKey;
 
   bool get isLoading => _state == CalculationState.loading;
   bool get isLoaded => _state == CalculationState.loaded;
@@ -47,6 +53,7 @@ class ResultProvider extends ChangeNotifier {
     _error = null;
     _errorDetails = null;
     _result = null;
+    _decisionKey = newDecisionKey();
     notifyListeners();
 
     try {
@@ -98,6 +105,7 @@ class ResultProvider extends ChangeNotifier {
     _result = null;
     _matrix = null;
     _criteriaMap = null;
+    _decisionKey = null;
     notifyListeners();
   }
 }

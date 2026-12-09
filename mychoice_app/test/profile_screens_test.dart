@@ -19,6 +19,9 @@ import 'package:mychoice_app/screens/user/profile/language_screen.dart';
 import 'package:mychoice_app/screens/user/profile/my_decision_data_screen.dart';
 import 'package:mychoice_app/screens/user/profile/notification_settings_screen.dart';
 import 'package:mychoice_app/screens/user/history/history_screen.dart';
+import 'package:mychoice_app/features/dashboard/domain/entities/decision_draft.dart';
+import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_repository.dart';
+import 'package:mychoice_app/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:mychoice_app/screens/user/dashboard/dashboard_screen.dart';
 import 'test_support/fake_decision_history_repository.dart';
 import 'package:provider/provider.dart';
@@ -187,10 +190,18 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => AuthProvider(
-          repository: _ProfileAuthRepository(name: 'Alya Rahma Putri'),
-        ),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(
+            create: (_) => AuthProvider(
+              repository: _ProfileAuthRepository(name: 'Alya Rahma Putri'),
+            ),
+          ),
+          ChangeNotifierProvider(
+            create: (_) =>
+                DashboardProvider(repository: _EmptyDashboardRepository()),
+          ),
+        ],
         child: const MaterialApp(home: DashboardScreen()),
       ),
     );
@@ -336,6 +347,27 @@ class _ProfileUserProfileRepository implements UserProfileRepository {
     String? role,
     String? plan,
   }) async => getUserProfile();
+}
+
+class _EmptyDashboardRepository implements DashboardRepository {
+  @override
+  Future<DashboardOverview> loadOverview() async =>
+      const DashboardOverview.empty();
+
+  @override
+  Future<void> saveDraft({
+    required String category,
+    String? subcategory,
+    required String title,
+    required List<String> options,
+    required Map<String, bool> criteria,
+    required Map<String, double> priorities,
+    required double progress,
+    required String stepName,
+  }) async {}
+
+  @override
+  Future<void> deleteDraft(String id) async {}
 }
 
 class _ProfileAuthRepository implements AuthRepository {
