@@ -9,6 +9,7 @@ class AdminUser {
     required this.plan,
     required this.status,
     this.createdAt,
+    this.planExpiresAt,
   });
 
   final String id;
@@ -19,12 +20,16 @@ class AdminUser {
   final AdminUserStatus status;
   final DateTime? createdAt;
 
+  /// Tanggal berakhir masa aktif premium (dari kolom `plan_expires_at`).
+  final DateTime? planExpiresAt;
+
   AdminUser copyWith({
     String? name,
     String? email,
     String? role,
     String? plan,
     AdminUserStatus? status,
+    DateTime? planExpiresAt,
   }) {
     return AdminUser(
       id: id,
@@ -34,6 +39,7 @@ class AdminUser {
       plan: plan ?? this.plan,
       status: status ?? this.status,
       createdAt: createdAt,
+      planExpiresAt: planExpiresAt ?? this.planExpiresAt,
     );
   }
 }

@@ -30,6 +30,24 @@ class AdminUserProvider extends ChangeNotifier {
     }
   }
 
+  /// Ambil ulang satu akun dari server. Dipakai sebelum membuka detail user
+  /// supaya tanggal berakhir premium bukan berasal dari daftar lama.
+  Future<AdminUser?> refreshUser(String userId) async {
+    try {
+      _users = await _repository.getUsers();
+      _error = null;
+      notifyListeners();
+      for (final user in _users) {
+        if (user.id == userId) return user;
+      }
+      return null;
+    } catch (error) {
+      _error = error.toString();
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<bool> updateAccess({
     required String userId,
     required String role,
@@ -74,11 +92,8 @@ class AdminUserProvider extends ChangeNotifier {
   void _replace(AdminUser updated) {
     final index = _users.indexWhere((user) => user.id == updated.id);
     if (index < 0) return;
-    // Akun yang dipromosikan menjadi admin keluar dari daftar pengguna.
-    if (updated.role == 'admin') {
-      _users.removeAt(index);
-    } else {
-      _users[index] = updated;
-    }
+    // Admin tetap tampil di User Management (read-only), jadi jangan dihapus
+    // dari daftar saat role berubah menjadi admin.
+    _users[index] = updated;
   }
 }

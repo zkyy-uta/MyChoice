@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/mobile_background.dart';
+import '../../../features/dashboard/domain/entities/decision_draft.dart';
+import '../../../features/dashboard/presentation/providers/dashboard_provider.dart';
 
 class InProgressDecision {
   final String id;
   final String title;
   final String category;
-  final String subcategory;
+  final String? subcategory;
   final double progress;
   final String stepName;
   final List<String> options;
+  final Map<String, bool> criteria;
   final Map<String, double> priorities;
   final DateTime lastModified;
   final IconData icon;
@@ -25,14 +29,43 @@ class InProgressDecision {
     required this.progress,
     required this.stepName,
     required this.options,
+    required this.criteria,
     required this.priorities,
     required this.lastModified,
     required this.icon,
     required this.color,
   });
+
+  factory InProgressDecision.fromDraft(DecisionDraft draft) {
+    final category = draft.category;
+    final color = switch (category.toLowerCase()) {
+      'education' => AppColors.categoryEducation,
+      'fashion' => AppColors.categoryFashion,
+      _ => AppColors.categoryTechnology,
+    };
+    final icon = switch (category.toLowerCase()) {
+      'education' => Icons.school,
+      'fashion' => Icons.checkroom,
+      _ => Icons.laptop_mac,
+    };
+    return InProgressDecision(
+      id: draft.id,
+      title: draft.title,
+      category: draft.category,
+      subcategory: draft.subcategory,
+      progress: draft.progress,
+      stepName: draft.stepName,
+      options: draft.options,
+      criteria: draft.criteria,
+      priorities: draft.priorities,
+      lastModified: draft.updatedAt,
+      icon: icon,
+      color: color,
+    );
+  }
 }
 
-/// Screen for continuing a previously started decision.
+/// Screen for continuing a previously started decision (draft dari backend).
 class ContinueDecisionScreen extends StatefulWidget {
   const ContinueDecisionScreen({super.key});
 
@@ -41,144 +74,50 @@ class ContinueDecisionScreen extends StatefulWidget {
 }
 
 class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
-  late List<InProgressDecision> _draftDecisions;
-  late String _activeId;
+  String? _activeId;
   bool _initialized = false;
 
   @override
   void initState() {
     super.initState();
-    _draftDecisions = [
-      InProgressDecision(
-        id: 'laptop_draft',
-        title: 'Laptop Comparison',
-        category: 'Technology',
-        subcategory: 'Laptop',
-        progress: 0.70,
-        stepName: 'Step 3: Priority Setting',
-        options: const [
-          'Lenovo IdeaPad Slim 5',
-          'ASUS VivoBook 15',
-          'HP Pavilion 15',
-        ],
-        priorities: const {
-          'Price': 30,
-          'Performance': 35,
-          'Battery': 20,
-          'Storage': 15,
-        },
-        lastModified: DateTime.now().subtract(const Duration(hours: 3)),
-        icon: Icons.laptop_mac,
-        color: AppColors.categoryTechnology,
-      ),
-      InProgressDecision(
-        id: 'course_draft',
-        title: 'Online Course Selection',
-        category: 'Education',
-        subcategory: 'Course',
-        progress: 0.40,
-        stepName: 'Step 2: Choices Selected',
-        options: const [
-          'Coursera Machine Learning Specialization (DeepLearning.AI)',
-          'edX CS50: Introduction to Computer Science (Harvard)',
-          'Udemy The Complete 2026 Web Development Bootcamp (Angela Yu)',
-        ],
-        priorities: const {
-          'Price': 30,
-          'Performance': 35,
-          'Battery': 20,
-          'Storage': 15,
-        },
-        lastModified: DateTime.now().subtract(const Duration(days: 1)),
-        icon: Icons.school,
-        color: AppColors.categoryEducation,
-      ),
-      InProgressDecision(
-        id: 'smartphone_draft',
-        title: 'Flagship Smartphone',
-        category: 'Technology',
-        subcategory: 'Smartphone',
-        progress: 0.85,
-        stepName: 'Step 3: Ready to Calculate',
-        options: const [
-          'Apple iPhone 15 Pro Max',
-          'Samsung Galaxy S24 Ultra',
-          'Google Pixel 8 Pro',
-        ],
-        priorities: const {
-          'Price': 25,
-          'Performance': 40,
-          'Battery': 20,
-          'Storage': 15,
-        },
-        lastModified: DateTime.now().subtract(const Duration(days: 2)),
-        icon: Icons.smartphone,
-        color: AppColors.categoryTechnology,
-      ),
-      InProgressDecision(
-        id: 'bag_draft',
-        title: 'Travel Backpack',
-        category: 'Fashion',
-        subcategory: 'Bags',
-        progress: 0.50,
-        stepName: 'Step 2: Choices Selected',
-        options: const [
-          'Tumi Alpha 3 Continental Carry-On',
-          'Samsonite Winfield 3 DLX Hardside Spinner',
-          'Eiger Rhinos 60L Adventure Backpack',
-        ],
-        priorities: const {
-          'Price': 30,
-          'Performance': 35,
-          'Battery': 20,
-          'Storage': 15,
-        },
-        lastModified: DateTime.now().subtract(const Duration(days: 3)),
-        icon: Icons.shopping_bag,
-        color: AppColors.categoryFashion,
-      ),
-    ];
-    _activeId = _draftDecisions.first.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<DashboardProvider>().load();
+    });
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_initialized) {
-      _initialized = true;
-      final arg = ModalRoute.of(context)?.settings.arguments;
-      if (arg is String && arg.isNotEmpty) {
-        final query = arg.toLowerCase();
-        final match = _draftDecisions.firstWhere(
-          (d) =>
-              d.title.toLowerCase().contains(query) ||
-              d.subcategory.toLowerCase().contains(query) ||
-              d.category.toLowerCase().contains(query),
-          orElse: () => _draftDecisions.first,
-        );
-        _activeId = match.id;
-      }
+    if (_initialized) return;
+    _initialized = true;
+    final arg = ModalRoute.of(context)?.settings.arguments;
+    if (arg is String && arg.isNotEmpty) {
+      _activeId = arg;
     }
   }
 
-  void _resumeDecision(InProgressDecision decision) {
-    Navigator.of(context).pushNamed(
+  Future<void> _resumeDecision(InProgressDecision decision) async {
+    await Navigator.of(context).pushNamed(
       '/create-decision',
       arguments: {
         'category': decision.category,
         'subcategory': decision.subcategory,
         'options': decision.options,
+        'criteria': decision.criteria,
         'priorities': decision.priorities,
       },
     );
+    if (!mounted) return;
+    context.read<DashboardProvider>().load(showLoading: false);
   }
 
-  void _deleteDraft(String id) {
+  Future<void> _deleteDraft(String id) async {
+    final provider = context.read<DashboardProvider>();
+    await provider.deleteDraft(id);
+    if (!mounted) return;
     setState(() {
-      _draftDecisions.removeWhere((d) => d.id == id);
-      if (_draftDecisions.isNotEmpty) {
-        _activeId = _draftDecisions.first.id;
-      }
+      if (_activeId == id) _activeId = null;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Draft decision removed.')),
@@ -187,24 +126,16 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeDecision = _draftDecisions.firstWhere(
-      (d) => d.id == _activeId,
-      orElse: () => _draftDecisions.isNotEmpty
-          ? _draftDecisions.first
-          : InProgressDecision(
-              id: 'none',
-              title: 'No Active Draft',
-              category: 'Technology',
-              subcategory: 'Laptop',
-              progress: 0.0,
-              stepName: 'Not Started',
-              options: const [],
-              priorities: const {},
-              lastModified: DateTime.now(),
-              icon: Icons.edit_note,
-              color: AppColors.primary88,
-            ),
-    );
+    final provider = context.watch<DashboardProvider>();
+    final drafts = provider.overview.drafts
+        .map(InProgressDecision.fromDraft)
+        .toList();
+    final activeDecision = drafts.isEmpty
+        ? null
+        : drafts.firstWhere(
+            (draft) => draft.id == _activeId,
+            orElse: () => drafts.first,
+          );
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -251,7 +182,9 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
               ),
 
               Expanded(
-                child: _draftDecisions.isEmpty
+                child: provider.isLoading && drafts.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : drafts.isEmpty
                     ? _buildEmptyState()
                     : SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
@@ -268,7 +201,8 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Select an unfinished decision below to continue configuring and analyzing.',
+                              'Select an unfinished decision below to continue '
+                              'configuring and analyzing.',
                               style: AppTypography.small.copyWith(
                                 color: AppColors.textSecondary,
                               ),
@@ -276,7 +210,7 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
                             const SizedBox(height: 18),
 
                             // Active Draft Hero Card
-                            _buildActiveDraftCard(activeDecision),
+                            _buildActiveDraftCard(activeDecision!),
 
                             const SizedBox(height: 28),
 
@@ -293,7 +227,7 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
                                   ),
                                 ),
                                 Text(
-                                  '${_draftDecisions.length} drafts',
+                                  '${drafts.length} drafts',
                                   style: AppTypography.small.copyWith(
                                     color: AppColors.textSecondary,
                                   ),
@@ -302,7 +236,7 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
                             ),
                             const SizedBox(height: 12),
 
-                            ..._draftDecisions
+                            ...drafts
                                 .where((d) => d.id != activeDecision.id)
                                 .map((draft) => _buildDraftItem(draft)),
 
@@ -379,7 +313,8 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${decision.category} · ${decision.subcategory}',
+                      '${decision.category} · '
+                      '${decision.subcategory ?? 'Decision'}',
                       style: AppTypography.small.copyWith(
                         color: decision.color,
                         fontWeight: FontWeight.w600,
@@ -561,7 +496,8 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
           ),
         ),
         subtitle: Text(
-          '${draft.subcategory} · $percent% · ${draft.options.length} options',
+          '${draft.subcategory ?? draft.category} · $percent% · '
+          '${draft.options.length} options',
           style: AppTypography.small.copyWith(
             color: AppColors.textSecondary,
           ),
@@ -607,7 +543,8 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'You have no unfinished decision drafts. You can create a new decision anytime.',
+              'You have no unfinished decision drafts. If you leave Create '
+              'New Decision before finishing, your setup is saved here.',
               textAlign: TextAlign.center,
               style: AppTypography.body.copyWith(
                 color: AppColors.textSecondary,

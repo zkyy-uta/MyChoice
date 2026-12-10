@@ -13,7 +13,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
   static const _profilePhotosBucket = 'profile-photos';
   static const _maxPhotoSizeBytes = 5 * 1024 * 1024;
   static const _profileSelect =
-      'id_pengguna,nama,email,role,plan,tanggal_dibuat,avatar_path';
+      'id_pengguna,nama,email,role,plan,tanggal_dibuat,avatar_path,plan_expires_at';
 
   final SupabaseClient _client;
 
@@ -43,6 +43,13 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
     final userId = _currentUserId;
 
     try {
+      // Pastikan premium yang sudah kedaluwarsa sudah turun ke basic.
+      try {
+        await _client.rpc('sync_expired_premium_plans');
+      } on Object {
+        // Abaikan jika migration premium 30 hari belum dijalankan.
+      }
+
       final response = await _client
           .from('users')
           .select(_profileSelect)

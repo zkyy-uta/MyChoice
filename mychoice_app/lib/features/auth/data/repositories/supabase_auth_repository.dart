@@ -115,6 +115,14 @@ class SupabaseAuthRepository implements AuthRepository {
   Future<void> logout() => _client.auth.signOut();
 
   Future<app_user.User> _loadUser(supabase.User authUser) async {
+    // Turunkan premium yang masa aktifnya sudah lewat sebelum plan dibaca,
+    // supaya aplikasi langsung memakai plan yang berlaku.
+    try {
+      await _client.rpc('sync_expired_premium_plans');
+    } on Object {
+      // Abaikan jika migration premium 30 hari belum dijalankan.
+    }
+
     final profile = await _client
         .from('users')
         .select('nama, role, plan, status_akun, tanggal_dibuat')

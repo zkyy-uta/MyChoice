@@ -6,6 +6,7 @@ import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
+import 'package:mychoice_app/core/utils/decision_key.dart';
 import 'package:mychoice_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mychoice_app/features/auth/presentation/widgets/authentication_gate_dialog.dart';
 import 'package:mychoice_app/screens/user/decision/result_screen.dart';
@@ -406,9 +407,14 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
     );
     if (calculationComplete != true || !mounted) return;
 
+    // Kunci kuota dibuat sekali untuk hasil keputusan ini, lalu dipakai ulang
+    // oleh layar hasil dan semua simulasi What-If.
+    final decisionKey = newDecisionKey();
+
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ResultScreen(
+          decisionKey: decisionKey,
           category: _selectedCategory ?? 'Technology',
           subcategory: _selectedSubcategory ?? 'Laptop',
         ),

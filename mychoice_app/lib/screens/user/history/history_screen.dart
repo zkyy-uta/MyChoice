@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/entities/user_plan.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/bottom_navigation.dart';
 import '../../../core/widgets/mobile_background.dart';
+import '../../../features/auth/presentation/providers/auth_provider.dart';
 import 'history_detail_screen.dart';
 import 'package:mychoice_app/features/decision_history/domain/entities/decision_history.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
@@ -30,8 +32,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        Provider.of<DecisionHistoryProvider>(context, listen: false)
-            .loadHistories();
+        Provider.of<DecisionHistoryProvider>(
+          context,
+          listen: false,
+        ).loadHistories();
       }
     });
   }
@@ -44,44 +48,50 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   List<DecisionHistory> get _decisions {
     try {
-      return Provider.of<DecisionHistoryProvider>(context, listen: false)
-          .histories;
+      return Provider.of<DecisionHistoryProvider>(
+        context,
+        listen: false,
+      ).histories;
     } on ProviderNotFoundException {
       return [];
     }
   }
 
   List<HistoryDecision> get _filteredDecisions {
-    return _decisions.where((decision) {
-      final matchesCategory =
-          _categoryFilter == 'All' ||
-          decision.category == _categoryFilter ||
-          (_categoryFilter == 'Education' && decision.category == 'Internship');
-      final now = DateTime.now();
-      final todayStart = DateTime(now.year, now.month, now.day);
-      final matchesDate = switch (_dateFilter) {
-        'Today' => !decision.createdAt.isBefore(todayStart),
-        'This Week' => decision.createdAt.isAfter(
-          now.subtract(const Duration(days: 7)),
-        ),
-        'This Month' =>
-          decision.createdAt.year == now.year &&
-              decision.createdAt.month == now.month,
-        'Custom' =>
-          _customDateRange == null ||
-              (!decision.createdAt.isBefore(_customDateRange!.start) &&
-                  !decision.createdAt.isAfter(_customDateRange!.end)),
-        _ => true,
-      };
-      final matchesStatus =
-          _statusFilter == 'All' || decision.status == _statusFilter;
-      final searchText =
-          '${decision.category} ${decision.title}'.toLowerCase();
-      return matchesCategory &&
-          matchesDate &&
-          matchesStatus &&
-          searchText.contains(_query.toLowerCase());
-    }).map((d) => _toHistoryDecision(d)).toList();
+    return _decisions
+        .where((decision) {
+          final matchesCategory =
+              _categoryFilter == 'All' ||
+              decision.category == _categoryFilter ||
+              (_categoryFilter == 'Education' &&
+                  decision.category == 'Internship');
+          final now = DateTime.now();
+          final todayStart = DateTime(now.year, now.month, now.day);
+          final matchesDate = switch (_dateFilter) {
+            'Today' => !decision.createdAt.isBefore(todayStart),
+            'This Week' => decision.createdAt.isAfter(
+              now.subtract(const Duration(days: 7)),
+            ),
+            'This Month' =>
+              decision.createdAt.year == now.year &&
+                  decision.createdAt.month == now.month,
+            'Custom' =>
+              _customDateRange == null ||
+                  (!decision.createdAt.isBefore(_customDateRange!.start) &&
+                      !decision.createdAt.isAfter(_customDateRange!.end)),
+            _ => true,
+          };
+          final matchesStatus =
+              _statusFilter == 'All' || decision.status == _statusFilter;
+          final searchText = '${decision.category} ${decision.title}'
+              .toLowerCase();
+          return matchesCategory &&
+              matchesDate &&
+              matchesStatus &&
+              searchText.contains(_query.toLowerCase());
+        })
+        .map((d) => _toHistoryDecision(d))
+        .toList();
   }
 
   HistoryDecision _toHistoryDecision(DecisionHistory d) {
@@ -94,9 +104,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       date: _dateLabel(d.createdAt),
       recordedAt: d.createdAt,
       priorities: Map<String, int>.from(
-        d.priorities.map(
-          (key, value) => MapEntry(key, (value as num).toInt()),
-        ),
+        d.priorities.map((key, value) => MapEntry(key, (value as num).toInt())),
       ),
       status: d.rating > 0 ? 'Rated' : 'Decision Made',
       review: d.review ?? '',
@@ -116,8 +124,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   String _dateLabel(DateTime dateTime) {
     const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December',
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
     return '${dateTime.day} ${months[dateTime.month - 1]}, ${dateTime.year}';
   }
@@ -201,7 +219,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   const SizedBox(height: AppSpacing.md),
                   _FilterSection(
                     title: 'Date',
-                    options: const ['All Time', 'Today', 'This Week', 'This Month', 'Custom'],
+                    options: const [
+                      'All Time',
+                      'Today',
+                      'This Week',
+                      'This Month',
+                      'Custom',
+                    ],
                     selected: _dateFilter,
                     onSelected: (value) async {
                       setState(() => _dateFilter = value);
@@ -261,6 +285,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<DecisionHistoryProvider>(context);
+    final auth = Provider.of<AuthProvider?>(context, listen: false);
+    final tier = auth?.user?.plan.tier;
+    final isPremiumHistory =
+        tier == UserPlanTier.premium || tier == UserPlanTier.admin;
     final filtered = _filteredDecisions;
     final groups = <String, List<HistoryDecision>>{};
     for (final decision in filtered) {
@@ -300,6 +328,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         color: AppColors.textPurple,
                       ),
                     ),
+                    const SizedBox(height: AppSpacing.xs),
+                    _RetentionNote(isPremium: isPremiumHistory),
                     const SizedBox(height: AppSpacing.md),
                     Row(
                       children: [
@@ -459,6 +489,44 @@ class _HistoryScreenState extends State<HistoryScreen> {
           decision: decision,
           decisionHistoryId: decision.id,
         ),
+      ),
+    );
+  }
+}
+
+class _RetentionNote extends StatelessWidget {
+  const _RetentionNote({required this.isPremium});
+
+  final bool isPremium;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: AppColors.primary20,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.schedule_rounded,
+            size: 14,
+            color: AppColors.primaryDark,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              isPremium
+                  ? 'Premium history is kept for 30 days. Older entries are removed automatically.'
+                  : 'Basic history is kept for 7 days. Upgrade to Premium to keep 30 days.',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textPurple,
+                fontSize: 11,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

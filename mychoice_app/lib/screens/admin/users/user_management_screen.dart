@@ -5,6 +5,7 @@ import '../../../core/models/admin_user.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/plan_expiry.dart';
 import '../../../core/widgets/admin_bottom_navigation.dart';
 import '../../../core/widgets/mobile_background.dart';
 import '../../../core/widgets/page_app_bar.dart';
@@ -38,23 +39,32 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   List<AdminUser> _visibleUsers(List<AdminUser> users) {
     final query = _searchController.text.trim().toLowerCase();
-    return users.where((user) {
+    final visible = users.where((user) {
       final matchesQuery =
           user.name.toLowerCase().contains(query) ||
           user.email.toLowerCase().contains(query) ||
           user.id.toLowerCase().contains(query);
       return matchesQuery && _selectedStatuses.contains(user.status);
     }).toList();
+    // Akun admin selalu di atas agar mudah dikenali, tetapi tetap read-only.
+    return [
+      ...visible.where((user) => user.role == 'admin'),
+      ...visible.where((user) => user.role != 'admin'),
+    ];
   }
 
   Future<void> _showUserDetails(AdminUser user) async {
     final provider = context.read<AdminUserProvider>();
     final currentUserId = context.read<AuthProvider>().user?.id;
+    // Ambil data terbaru dari server supaya tanggal berakhir premium dan sisa
+    // hari ikut berubah setelah plan disimpan, bukan dari daftar lama.
+    final fresh = await provider.refreshUser(user.id) ?? user;
+    if (!mounted) return;
     final action = await showDialog<_UserAction>(
       context: context,
       builder: (context) => _UserDetailsDialog(
-        user: user,
-        canChangeRole: currentUserId != user.id,
+        user: fresh,
+        canChangeRole: user.role != 'admin' && currentUserId != user.id,
         canChangeStatus: user.role != 'admin' && currentUserId != user.id,
       ),
     );
@@ -303,8 +313,9 @@ class _UserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isActive = user.status == AdminUserStatus.active;
+    final isAdmin = user.role == 'admin';
     return Material(
-      color: Colors.white,
+      color: isAdmin ? AppColors.grey50 : Colors.white,
       borderRadius: BorderRadius.circular(16),
       elevation: 1,
       shadowColor: AppColors.shadowLight,
@@ -317,13 +328,21 @@ class _UserCard extends StatelessWidget {
           children: [
             CircleAvatar(
               radius: 21,
-              backgroundColor: AppColors.primary20,
-              child: Text(
-                user.name.characters.first.toUpperCase(),
-                style: AppTypography.smallSemibold.copyWith(
-                  color: AppColors.primaryDark,
-                ),
-              ),
+              backgroundColor: isAdmin
+                  ? AppColors.grey200
+                  : AppColors.primary20,
+              child: isAdmin
+                  ? const Icon(
+                      Icons.admin_panel_settings_outlined,
+                      size: 20,
+                      color: AppColors.textSecondary,
+                    )
+                  : Text(
+                      user.name.characters.first.toUpperCase(),
+                      style: AppTypography.smallSemibold.copyWith(
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -346,7 +365,27 @@ class _UserCard extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                _StatusBadge(user: user, isActive: isActive),
+                if (isAdmin)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.grey200,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'ADMIN',
+                      style: AppTypography.extraSmallSemibold.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  )
+                else
+                  _StatusBadge(user: user, isActive: isActive),
                 const SizedBox(height: 4),
                 Text(
                   user.plan,
@@ -358,11 +397,15 @@ class _UserCard extends StatelessWidget {
               ],
             ),
             IconButton(
-              tooltip: 'Show account details',
+              tooltip: isAdmin
+                  ? 'Show admin account (read-only)'
+                  : 'Show account details',
               onPressed: onDetailsTap,
-              icon: const Icon(
+              icon: Icon(
                 Icons.more_vert,
-                color: AppColors.textSecondary,
+                color: isAdmin
+                    ? AppColors.textTertiary
+                    : AppColors.textSecondary,
                 size: 20,
               ),
             ),
@@ -528,10 +571,36 @@ class _UserDetailsDialogState extends State<_UserDetailsDialog> {
   late String _role = widget.user.role;
   late String _plan = widget.user.plan;
 
+  String _planExpiryText(DateTime expiresAt) {
+    final daysLeft = premiumDaysLeft(expiresAt);
+    if (daysLeft == 0) {
+      return 'Premium ended on ${formatPlanDate(expiresAt)} · will drop to Basic';
+    }
+    return 'Premium ends ${formatPlanDate(expiresAt)} · '
+        '$daysLeft day${daysLeft == 1 ? '' : 's'} left';
+  }
+
+  /// Server memulai periode 30 hari baru saat plan diubah ke premium dari
+  /// basic, atau saat masa aktif sebelumnya sudah habis / belum tercatat.
+  bool get _willRenewPremium {
+    final expiresAt = widget.user.planExpiresAt;
+    return widget.user.plan != 'premium' ||
+        expiresAt == null ||
+        !expiresAt.isAfter(DateTime.now());
+  }
+
+  String get _premiumExpiryLabel {
+    if (_willRenewPremium) {
+      return 'Saving starts a new 30-day Premium period from today.';
+    }
+    return _planExpiryText(widget.user.planExpiresAt!);
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = widget.user;
     final isActive = user.status == AdminUserStatus.active;
+    final isAdmin = user.role == 'admin';
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20),
       backgroundColor: Colors.transparent,
@@ -602,6 +671,38 @@ class _UserDetailsDialogState extends State<_UserDetailsDialog> {
                 ),
               ],
             ),
+            if (isAdmin) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.grey100,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.grey300),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 16,
+                      color: AppColors.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Administrator accounts are protected. Role, plan, and '
+                        'status cannot be changed from this page.',
+                        style: AppTypography.extraSmallSemibold.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _role,
@@ -624,15 +725,29 @@ class _UserDetailsDialogState extends State<_UserDetailsDialog> {
                 DropdownMenuItem(value: 'basic', child: Text('Basic')),
                 DropdownMenuItem(value: 'premium', child: Text('Premium')),
               ],
-              onChanged: (value) {
-                if (value != null) setState(() => _plan = value);
-              },
+              onChanged: isAdmin
+                  ? null
+                  : (value) {
+                      if (value != null) setState(() => _plan = value);
+                    },
             ),
+            if (_plan == 'premium') ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _premiumExpiryLabel,
+                  style: AppTypography.extraSmallSemibold.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _role == user.role && _plan == user.plan
+                onPressed: isAdmin || (_role == user.role && _plan == user.plan)
                     ? null
                     : () => Navigator.of(
                         context,
@@ -640,37 +755,54 @@ class _UserDetailsDialogState extends State<_UserDetailsDialog> {
                 child: const Text('Save role and plan'),
               ),
             ),
-            if (widget.canChangeStatus) ...[
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.of(
-                    context,
-                  ).pop(_UserAction.status(active: !isActive)),
-                  icon: Icon(
-                    isActive ? Icons.person_off_outlined : Icons.person_outline,
-                    color: isActive ? AppColors.error80 : AppColors.primaryDark,
-                  ),
-                  label: Text(
-                    isActive ? 'Deactivate Account' : 'Activate Account',
-                    style: AppTypography.buttonMedium.copyWith(
-                      color: isActive
-                          ? AppColors.error80
-                          : AppColors.primaryDark,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(
-                      color: isActive ? AppColors.error20 : AppColors.border,
-                    ),
-                    backgroundColor: isActive
-                        ? AppColors.error20
-                        : AppColors.grey50,
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: widget.canChangeStatus
+                    ? () => Navigator.of(
+                        context,
+                      ).pop(_UserAction.status(active: !isActive))
+                    : null,
+                icon: Icon(
+                  isAdmin
+                      ? Icons.lock_outline_rounded
+                      : isActive
+                      ? Icons.person_off_outlined
+                      : Icons.person_outline,
+                  color: isAdmin
+                      ? AppColors.textTertiary
+                      : isActive
+                      ? AppColors.error80
+                      : AppColors.primaryDark,
+                ),
+                label: Text(
+                  isActive ? 'Deactivate Account' : 'Activate Account',
+                  style: AppTypography.buttonMedium.copyWith(
+                    color: isAdmin
+                        ? AppColors.textTertiary
+                        : isActive
+                        ? AppColors.error80
+                        : AppColors.primaryDark,
                   ),
                 ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(
+                    color: isAdmin
+                        ? AppColors.grey300
+                        : isActive
+                        ? AppColors.error20
+                        : AppColors.border,
+                  ),
+                  backgroundColor: isAdmin
+                      ? AppColors.grey100
+                      : isActive
+                      ? AppColors.error20
+                      : AppColors.grey50,
+                  disabledForegroundColor: AppColors.textTertiary,
+                ),
               ),
-            ],
+            ),
           ],
         ),
       ),
