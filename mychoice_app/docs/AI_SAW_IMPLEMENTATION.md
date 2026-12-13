@@ -362,8 +362,27 @@ prepared dari angka SAW:
    DEBUG · explanation source: local prepared text
    ```
 
-   Label ini hanya muncul di build debug (`kDebugMode`), tidak di build
-   release, jadi tampilan pengguna tetap bersih.
+   Label ini selalu muncul di build debug. Di build profile/release, label
+   hanya muncul bila build memakai saklar khusus:
+
+   ```
+   --dart-define=SHOW_EXPLANATION_SOURCE=true
+   ```
+
+   Tanpa saklar itu, label tidak tampil, jadi tampilan pengguna tetap bersih.
+   Contoh untuk APK beta test:
+
+   ```powershell
+   flutter build apk --release `
+     --dart-define=AI_API_BASE_URL=https://ai.sumopod.com/v1 `
+     --dart-define=AI_API_KEY=sk-xxxx `
+     --dart-define=AI_MODEL=deepseek-v4-flash `
+     --dart-define=SHOW_EXPLANATION_SOURCE=true
+   ```
+
+   Di build debug teks label diawali `DEBUG ·`, di build lain diawali
+   `Explanation source: `. Saklar ini diatur di
+   `lib/core/config/explanation_source_config.dart`.
 
 2. **Log konsol** dari `DecisionExplanationService` (terlihat di `flutter run`):
 

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/config/explanation_source_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/mobile_background.dart';
@@ -212,7 +213,7 @@ class DetailAnalysisScreen extends StatelessWidget {
               fontWeight: FontWeight.w400,
             ),
           ),
-        if (kDebugMode && explanation != null) ...[
+        if (ExplanationSourceConfig.showLabel && explanation != null) ...[
           const SizedBox(height: 8),
           _buildSourceBadge(explanation),
         ],
@@ -263,8 +264,9 @@ class DetailAnalysisScreen extends StatelessWidget {
     );
   }
 
-  /// Penanda untuk developer di build debug: dari mana teks penjelasan berasal.
-  /// Tidak tampil di build release.
+  /// Penanda dari mana teks penjelasan berasal. Tampil di build debug, dan di
+  /// build profile/release bila dibangun dengan
+  /// `--dart-define=SHOW_EXPLANATION_SOURCE=true`.
   Widget _buildSourceBadge(DecisionExplanation explanation) {
     final label = switch (explanation.source) {
       DecisionExplanationSource.template => 'saved template',
@@ -279,7 +281,7 @@ class DetailAnalysisScreen extends StatelessWidget {
         border: Border.all(color: AppColors.primary40),
       ),
       child: Text(
-        'DEBUG · explanation source: $label',
+        '${ExplanationSourceConfig.labelPrefix}$label',
         style: AppTypography.small.copyWith(
           color: AppColors.textSecondary,
           fontSize: 9,
