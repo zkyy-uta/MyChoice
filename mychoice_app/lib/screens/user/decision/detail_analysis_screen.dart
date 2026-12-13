@@ -1,8 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/mobile_background.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
+import 'package:mychoice_app/features/decision_engine/domain/entities/decision_explanation.dart';
+import 'package:mychoice_app/features/decision_engine/domain/entities/decision_matrix.dart';
+import 'package:mychoice_app/features/decision_engine/domain/entities/decision_result.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/decision_narrative.dart';
 import '../comparison/mf08_manual_choice_structuring_screen.dart';
 import 'result_screen.dart';
 
@@ -12,6 +18,14 @@ class DetailAnalysisScreen extends StatelessWidget {
     this.category = 'Technology',
     this.subcategory = 'Laptop',
     this.choices = const [],
+    this.sawResult,
+    this.matrix,
+    this.criteriaMap,
+    this.weights,
+    this.excludedCriteria = const [],
+    this.explanation,
+    this.explanationLoading = false,
+    this.explanationListenable,
     this.onComparison,
     this.onTabSelected,
   });
@@ -19,21 +33,57 @@ class DetailAnalysisScreen extends StatelessWidget {
   final String category;
   final String subcategory;
   final List<RankedChoice> choices;
+  final DecisionResult? sawResult;
+  final DecisionMatrix? matrix;
+  final Map<String, Criterion>? criteriaMap;
+  final Map<String, double>? weights;
+  final List<String> excludedCriteria;
+
+  /// Penjelasan yang sudah disiapkan otomatis oleh [ResultScreen].
+  final DecisionExplanation? explanation;
+  final bool explanationLoading;
+
+  /// Sumber status dari [ResultScreen]. Bila diisi, layar ini ikut berubah
+  /// saat template/AI selesai disiapkan.
+  final ValueListenable<DecisionExplanationState>? explanationListenable;
   final VoidCallback? onComparison;
   final ValueChanged<int>? onTabSelected;
 
   static const purple = AppColors.primary88;
   static const darkPurple = AppColors.textPurple;
 
-  static const List<_ScoreContribution> _contributions = [
-    _ScoreContribution(name: 'Performance', value: 0.3325),
-    _ScoreContribution(name: 'Price', value: 0.2700),
-    _ScoreContribution(name: 'Battery', value: 0.1600),
-    _ScoreContribution(name: 'Storage', value: 0.1275),
-  ];
+  DecisionNarrative? get _narrative {
+    final result = sawResult;
+    final criteria = criteriaMap;
+    if (result == null || criteria == null) return null;
+    return DecisionNarrative.build(
+      result: result,
+      criteriaMap: criteria,
+      weights: weights ?? const {},
+      matrix: matrix,
+      excludedCriteria: excludedCriteria,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final listenable = explanationListenable;
+    if (listenable == null) {
+      return _buildScreen(
+        context,
+        DecisionExplanationState(
+          explanation: explanation,
+          loading: explanationLoading,
+        ),
+      );
+    }
+    return ValueListenableBuilder<DecisionExplanationState>(
+      valueListenable: listenable,
+      builder: (context, state, _) => _buildScreen(context, state),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context, DecisionExplanationState state) {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: MobileBackground(
@@ -45,7 +95,7 @@ class DetailAnalysisScreen extends StatelessWidget {
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(27, 22, 27, 20),
-                  child: _buildContent(),
+                  child: _buildContent(state),
                 ),
               ),
               Padding(
@@ -73,7 +123,7 @@ class DetailAnalysisScreen extends StatelessWidget {
               icon: const Icon(
                 Icons.arrow_back_ios_new_rounded,
                 size: 18,
-                color: darkPurple,
+                color: DetailAnalysisScreen.darkPurple,
               ),
             ),
           ),
@@ -84,7 +134,7 @@ class DetailAnalysisScreen extends StatelessWidget {
               style: AppTypography.sectionInnerTitle.copyWith(
                 fontWeight: FontWeight.w800,
                 fontSize: 19,
-                color: darkPurple,
+                color: DetailAnalysisScreen.darkPurple,
               ),
             ),
           ),
@@ -94,7 +144,14 @@ class DetailAnalysisScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildContent() {
+  Widget _buildContent(DecisionExplanationState state) {
+    final narrative = _narrative;
+    final explanation = state.explanation;
+    final topName =
+        narrative?.topName ??
+        (choices.isNotEmpty ? choices.first.name : 'this option');
+    final explanationText = explanation?.text ?? narrative?.summary;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -106,99 +163,139 @@ class DetailAnalysisScreen extends StatelessWidget {
             Text(
               'AI Decision Analysis',
               style: AppTypography.sectionInnerTitle.copyWith(
-                color: darkPurple,
+                color: DetailAnalysisScreen.darkPurple,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ],
         ),
-
         const SizedBox(height: 15),
-
         Text(
-          'Why is Lenovo IdeaPad Slim 5 ranked #1?',
+          'Why is $topName ranked #1?',
           style: AppTypography.small.copyWith(
-            color: darkPurple,
+            color: DetailAnalysisScreen.darkPurple,
             fontSize: 10,
             fontWeight: FontWeight.w500,
           ),
         ),
-
         const SizedBox(height: 10),
-
-        Text(
-          'Lenovo achieved the highest overall score because it performed '
-          'strongly on the criteria you prioritized, especially Performance '
-          'and Price.',
-          style: AppTypography.small.copyWith(
-            color: darkPurple,
-            fontSize: 10,
-            height: 1.35,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-
-        const SizedBox(height: 22),
-
-        Text(
-          'Score Contribution',
-          style: AppTypography.sectionInnerTitle.copyWith(
-            color: darkPurple,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-
-        const SizedBox(height: 15),
-
-        ..._contributions.map((item) => _buildContributionRow(item)),
-
-        const SizedBox(height: 22),
-
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const Text('💡', style: TextStyle(fontSize: 10)),
-            const SizedBox(width: 3),
-            Text(
-              'Key Insight',
-              style: AppTypography.small.copyWith(
-                color: darkPurple,
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
+        if (state.loading && explanationText == null)
+          Row(
+            children: [
+              const SizedBox(
+                width: 11,
+                height: 11,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: DetailAnalysisScreen.purple,
+                ),
               ),
+              const SizedBox(width: 8),
+              Text(
+                'Preparing the explanation…',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.grey600,
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          )
+        else
+          Text(
+            explanationText ??
+                'No explanation is available for this decision yet.',
+            style: AppTypography.small.copyWith(
+              color: DetailAnalysisScreen.darkPurple,
+              fontSize: 10,
+              height: 1.35,
+              fontWeight: FontWeight.w400,
             ),
-          ],
-        ),
-
-        const SizedBox(height: 12),
-
-        Text(
-          'Performance has the largest impact because you gave it the '
-          'highest weight: 35%.',
-          style: AppTypography.small.copyWith(
-            color: darkPurple,
-            fontSize: 10,
-            height: 1.35,
-            fontWeight: FontWeight.w400,
           ),
-        ),
+        if (kDebugMode && explanation != null) ...[
+          const SizedBox(height: 8),
+          _buildSourceBadge(explanation),
+        ],
+        if (narrative != null && narrative.contributions.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          Text(
+            'Score Contribution',
+            style: AppTypography.sectionInnerTitle.copyWith(
+              color: DetailAnalysisScreen.darkPurple,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 15),
+          ...narrative.contributions.map(
+            (item) => _buildContributionRow(item, narrative),
+          ),
+        ],
+        if (narrative != null) ...[
+          const SizedBox(height: 22),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const Text('💡', style: TextStyle(fontSize: 10)),
+              const SizedBox(width: 3),
+              Text(
+                'Key Insight',
+                style: AppTypography.small.copyWith(
+                  color: DetailAnalysisScreen.darkPurple,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            narrative.keyInsight,
+            style: AppTypography.small.copyWith(
+              color: DetailAnalysisScreen.darkPurple,
+              fontSize: 10,
+              height: 1.35,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _buildContributionRow(_ScoreContribution item) {
-    // Lebar setiap bar disesuaikan dengan desain Figma.
-    // Nilai skor tetap menggunakan data aslinya.
-    final double barWidth =
-        {
-          'Performance': 110.0,
-          'Price': 87.0,
-          'Battery': 38.0,
-          'Storage': 23.0,
-        }[item.name] ??
-        0.0;
+  /// Penanda untuk developer di build debug: dari mana teks penjelasan berasal.
+  /// Tidak tampil di build release.
+  Widget _buildSourceBadge(DecisionExplanation explanation) {
+    final label = switch (explanation.source) {
+      DecisionExplanationSource.template => 'saved template',
+      DecisionExplanationSource.ai => 'AI',
+      DecisionExplanationSource.prepared => 'local prepared text',
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.primary20,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.primary40),
+      ),
+      child: Text(
+        'DEBUG · explanation source: $label',
+        style: AppTypography.small.copyWith(
+          color: AppColors.textSecondary,
+          fontSize: 9,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContributionRow(
+    NarrativeContribution item,
+    DecisionNarrative narrative,
+  ) {
+    final maxPoints = narrative.contributions.first.points;
+    final fraction = maxPoints <= 0
+        ? 0.0
+        : (item.points / maxPoints).clamp(0.0, 1.0);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
@@ -208,37 +305,38 @@ class DetailAnalysisScreen extends StatelessWidget {
             width: 88,
             child: Text(
               item.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: AppTypography.small.copyWith(
-                color: darkPurple,
+                color: DetailAnalysisScreen.darkPurple,
                 fontSize: 11,
                 fontWeight: FontWeight.w400,
               ),
             ),
           ),
-
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Container(
-                height: 8,
-                width: barWidth,
-                decoration: BoxDecoration(
-                  color: darkPurple,
-                  borderRadius: BorderRadius.circular(8),
+              child: FractionallySizedBox(
+                widthFactor: fraction <= 0 ? 0.02 : fraction,
+                child: Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: DetailAnalysisScreen.darkPurple,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
               ),
             ),
           ),
-
           const SizedBox(width: 10),
-
           SizedBox(
             width: 42,
             child: Text(
-              item.value.toStringAsFixed(4),
+              item.points.toStringAsFixed(2),
               textAlign: TextAlign.right,
               style: AppTypography.small.copyWith(
-                color: darkPurple,
+                color: DetailAnalysisScreen.darkPurple,
                 fontSize: 10,
                 fontWeight: FontWeight.w400,
               ),
@@ -254,44 +352,10 @@ class DetailAnalysisScreen extends StatelessWidget {
       width: 148,
       height: 42,
       child: Material(
-        color: darkPurple,
+        color: DetailAnalysisScreen.darkPurple,
         borderRadius: BorderRadius.circular(22),
         child: InkWell(
-          onTap: onComparison ??
-              () {
-                final compChoices = choices.isNotEmpty
-                    ? choices
-                        .map(
-                          (c) => ComparisonChoice(
-                            name: c.name,
-                            finalScore: c.score,
-                          ),
-                        )
-                        .toList()
-                    : const [
-                        ComparisonChoice(
-                          name: 'Lenovo IdeaPad Slim 5',
-                          finalScore: 0.86,
-                        ),
-                        ComparisonChoice(
-                          name: 'ASUS Vivobook 14',
-                          finalScore: 0.79,
-                        ),
-                        ComparisonChoice(
-                          name: 'Acer Aspire 5',
-                          finalScore: 0.74,
-                        ),
-                      ];
-
-                Navigator.of(context).pushNamed(
-                  '/mf08-comparison',
-                  arguments: Mf08ComparisonArguments(
-                    category: category,
-                    subcategory: subcategory,
-                    choices: compChoices,
-                  ),
-                );
-              },
+          onTap: onComparison ?? () => _openComparison(context),
           borderRadius: BorderRadius.circular(22),
           child: Center(
             child: Row(
@@ -318,11 +382,20 @@ class DetailAnalysisScreen extends StatelessWidget {
       ),
     );
   }
-}
 
-class _ScoreContribution {
-  const _ScoreContribution({required this.name, required this.value});
-
-  final String name;
-  final double value;
+  void _openComparison(BuildContext context) {
+    Navigator.of(context).pushNamed(
+      '/mf08-comparison',
+      arguments: Mf08ComparisonArguments(
+        category: category,
+        subcategory: subcategory,
+        choices: choices
+            .map(
+              (choice) =>
+                  ComparisonChoice(name: choice.name, finalScore: choice.score),
+            )
+            .toList(),
+      ),
+    );
+  }
 }

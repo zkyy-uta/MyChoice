@@ -20,7 +20,6 @@ import 'package:mychoice_app/screens/auth/login_screen.dart';
 import 'package:mychoice_app/screens/auth/reset_password_code_screen.dart';
 import 'package:mychoice_app/screens/auth/reset_password_screen.dart';
 import 'package:mychoice_app/screens/user/decision/create_decision_screen.dart';
-import 'package:mychoice_app/screens/user/profile/premium_plan_screen.dart';
 import 'test_support/fake_decision_history_repository.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -198,7 +197,10 @@ void main() {
             initialCategory: 'Technology',
             initialSubcategory: 'Laptop',
           ),
-          routes: {'/profile/premium-plan': (_) => const PremiumPlanScreen()},
+          routes: {
+            '/profile/premium-plan': (_) =>
+                const Scaffold(body: Text('Premium Plan')),
+          },
         ),
       ),
     );
@@ -254,6 +256,22 @@ void main() {
             initialCategory: 'Technology',
             initialSubcategory: 'Laptop',
             initialOptions: ['Option 1', 'Option 2'],
+            initialSpecs: {
+              'Option 1': {
+                'Price': 'Rp 10.000.000',
+                'RAM': '16GB',
+                'Storage': '512GB',
+                'Battery': '60Wh',
+                'Weight': '1.4 kg',
+              },
+              'Option 2': {
+                'Price': 'Rp 12.000.000',
+                'RAM': '8GB',
+                'Storage': '256GB',
+                'Battery': '50Wh',
+                'Weight': '1.2 kg',
+              },
+            },
           ),
         ),
       ),
@@ -267,7 +285,7 @@ void main() {
     expect(find.text('Almost done! 🎉'), findsOneWidget);
     await tester.tap(find.text('Start Calculation'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 3500));
+    await tester.pump(const Duration(milliseconds: 4500));
     await tester.pump();
 
     expect(find.text('Decision Results'), findsOneWidget);

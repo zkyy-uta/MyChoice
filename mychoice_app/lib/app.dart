@@ -37,7 +37,10 @@ import 'features/katalog/data/repositories/supabase_katalog_repository.dart';
 import 'features/katalog/domain/repositories/katalog_repository.dart';
 import 'features/katalog/presentation/providers/katalog_provider.dart';
 import 'features/comparison/presentation/providers/comparison_provider.dart';
+import 'features/decision_engine/data/datasources/saw_backend_client.dart';
 import 'features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
+import 'features/decision_engine/data/repositories/supabase_decision_explanation_template_repository.dart';
+import 'features/decision_engine/domain/repositories/decision_explanation_template_repository.dart';
 import 'features/decision_engine/domain/usecases/calculate_saw_usecase.dart';
 import 'features/decision_engine/presentation/providers/result_provider.dart';
 import 'features/priority_setting/domain/usecases/auto_balance_usecase.dart';
@@ -216,8 +219,15 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
               KatalogProvider(context.read<KatalogRepository>()),
         ),
         // Decision Engine Provider
+        Provider<DecisionExplanationTemplateRepository>(
+          create: (_) => SupabaseDecisionExplanationTemplateRepository(
+            supabase.Supabase.instance.client,
+          ),
+        ),
         Provider<DecisionEngineRepositoryImpl>(
-          create: (_) => DecisionEngineRepositoryImpl(),
+          create: (_) => DecisionEngineRepositoryImpl(
+            backendClient: SawBackendClient(supabase.Supabase.instance.client),
+          ),
         ),
         ChangeNotifierProvider<ResultProvider>(
           create: (context) => ResultProvider(
@@ -228,9 +238,8 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
         ),
         // Dashboard user (Basic & Premium) – data dari backend
         Provider<DashboardRepository>(
-          create: (_) => SupabaseDashboardRepository(
-            supabase.Supabase.instance.client,
-          ),
+          create: (_) =>
+              SupabaseDashboardRepository(supabase.Supabase.instance.client),
         ),
         ChangeNotifierProvider<DashboardProvider>(
           create: (context) => DashboardProvider(
@@ -239,9 +248,8 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
         ),
         // Kuota What-If (Basic 1x, Premium 3x per keputusan)
         Provider<WhatIfUsageRepository>(
-          create: (_) => SupabaseWhatIfUsageRepository(
-            supabase.Supabase.instance.client,
-          ),
+          create: (_) =>
+              SupabaseWhatIfUsageRepository(supabase.Supabase.instance.client),
         ),
         // Phase 7: What-If Simulation Provider
         ChangeNotifierProvider<SimulationProvider>(

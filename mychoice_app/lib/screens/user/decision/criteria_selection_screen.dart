@@ -3,6 +3,7 @@ import 'package:mychoice_app/core/widgets/mobile_background.dart';
 import 'package:provider/provider.dart';
 import 'package:mychoice_app/features/criteria_selection/presentation/providers/criteria_provider.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_classifier.dart';
 import 'package:mychoice_app/features/criteria_selection/data/repositories/criteria_repository_impl.dart';
 import 'package:mychoice_app/features/criteria_selection/data/datasources/criteria_datasource.dart';
 import 'package:mychoice_app/features/auth/presentation/providers/user_provider.dart';
@@ -25,7 +26,6 @@ class CriteriaSelectionScreen extends StatefulWidget {
 
 class _CriteriaSelectionScreenState extends State<CriteriaSelectionScreen> {
   late TextEditingController _customNameController;
-  CriterionType _selectedType = CriterionType.benefit;
   bool _showCustomForm = false;
 
   @override
@@ -84,9 +84,6 @@ class _CriteriaSelectionScreenState extends State<CriteriaSelectionScreen> {
                     onToggle: () =>
                         setState(() => _showCustomForm = !_showCustomForm),
                     nameController: _customNameController,
-                    selectedType: _selectedType,
-                    onTypeChanged: (type) =>
-                        setState(() => _selectedType = type),
                     onAdd: () => _handleAddCustomCriterion(context, provider),
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -140,7 +137,7 @@ class _CriteriaSelectionScreenState extends State<CriteriaSelectionScreen> {
         child: Card(
           child: ListTile(
             title: Text(criterion.name),
-            subtitle: Text(criterion.type.displayName),
+            subtitle: Text(criterion.type.directionLabel),
             trailing: IconButton(
               icon: const Icon(Icons.delete_outline),
               color: AppColors.error80,
@@ -166,7 +163,7 @@ class _CriteriaSelectionScreenState extends State<CriteriaSelectionScreen> {
     }
 
     try {
-      provider.addCustomCriterion(_customNameController.text, _selectedType);
+      provider.addCustomCriterion(_customNameController.text);
       _customNameController.clear();
       setState(() => _showCustomForm = false);
       ScaffoldMessenger.of(
@@ -204,6 +201,12 @@ class _SuggestedCriteria extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Suggested Criteria', style: AppTypography.sectionInnerTitle),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'The app sets the direction from the criterion name. '
+          '↑ Higher is better · ↓ Lower is better.',
+          style: AppTypography.small.copyWith(color: AppColors.textSecondary),
+        ),
         const SizedBox(height: AppSpacing.md),
         if (provider.suggestedCriteria.isEmpty)
           Center(
@@ -228,13 +231,14 @@ class _SuggestedCriteria extends StatelessWidget {
                 label: Text(criterion.name),
                 avatar: Padding(
                   padding: const EdgeInsets.only(left: AppSpacing.xs),
-                  child: Text(
-                    criterion.type.shortName,
-                    style: AppTypography.small.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  child: Icon(
+                    criterion.type == CriterionType.cost
+                        ? Icons.south_rounded
+                        : Icons.north_rounded,
+                    size: 15,
                   ),
                 ),
+                tooltip: criterion.type.directionLabel,
                 onSelected: (selected) {
                   if (selected) {
                     provider.selectCriterion(criterion);
@@ -255,16 +259,12 @@ class _CustomCriterionSection extends StatelessWidget {
   final bool showForm;
   final VoidCallback onToggle;
   final TextEditingController nameController;
-  final CriterionType selectedType;
-  final Function(CriterionType) onTypeChanged;
   final VoidCallback onAdd;
 
   const _CustomCriterionSection({
     required this.showForm,
     required this.onToggle,
     required this.nameController,
-    required this.selectedType,
-    required this.onTypeChanged,
     required this.onAdd,
   });
 
@@ -304,30 +304,37 @@ class _CustomCriterionSection extends StatelessWidget {
               prefixIcon: Icon(Icons.edit),
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Text('Type:', style: AppTypography.oneLiner),
           const SizedBox(height: AppSpacing.sm),
-          RadioGroup<CriterionType>(
-            groupValue: selectedType,
-            onChanged: (value) {
-              if (value != null) onTypeChanged(value);
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: nameController,
+            builder: (context, value, _) {
+              final name = value.text.trim();
+              if (name.isEmpty) {
+                return Text(
+                  'The app sets the direction automatically from the '
+                  'criterion name. You do not need to choose.',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                );
+              }
+              final classification = CriterionClassifier.classify(name);
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: AppColors.primary20,
+                  borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                ),
+                child: Text(
+                  '$name · ${classification.directionLabel}. '
+                  '${classification.explanation}',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              );
             },
-            child: Row(
-              children: [
-                Expanded(
-                  child: RadioListTile<CriterionType>(
-                    title: const Text('Benefit'),
-                    value: CriterionType.benefit,
-                  ),
-                ),
-                Expanded(
-                  child: RadioListTile<CriterionType>(
-                    title: const Text('Cost'),
-                    value: CriterionType.cost,
-                  ),
-                ),
-              ],
-            ),
           ),
           const SizedBox(height: AppSpacing.md),
           SizedBox(

@@ -13,10 +13,16 @@ import 'package:mychoice_app/core/utils/decision_key.dart';
 import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
 import 'package:mychoice_app/features/alternative_management/domain/repositories/personal_alternative_repository.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/repositories/personal_criteria_repository.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_classifier.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/subcategory_defaults.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
 import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_repository.dart';
+import 'package:mychoice_app/features/decision_engine/data/datasources/saw_calculator.dart';
+import 'package:mychoice_app/features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
+import 'package:mychoice_app/features/decision_engine/domain/entities/saw_computation.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/saw_input_builder.dart';
 import 'package:provider/provider.dart';
 import '../history/history_detail_screen.dart';
 import '../history/history_sample_data.dart';
@@ -33,6 +39,7 @@ class CreateDecisionScreen extends StatefulWidget {
     this.initialOptions,
     this.initialPriorities,
     this.initialCriteria,
+    this.initialSpecs,
   });
 
   final bool isPremium;
@@ -41,6 +48,10 @@ class CreateDecisionScreen extends StatefulWidget {
   final List<String>? initialOptions;
   final Map<String, double>? initialPriorities;
   final Map<String, bool>? initialCriteria;
+
+  /// Spesifikasi awal untuk opsi yang diberikan lewat [initialOptions].
+  /// Dipakai saat opsi belum ada di katalog, mis. dari layar lain atau test.
+  final Map<String, Map<String, String>>? initialSpecs;
 
   @override
   State<CreateDecisionScreen> createState() => _CreateDecisionScreenState();
@@ -93,159 +104,13 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   final GlobalKey _optionDetailKey = GlobalKey();
   String? _detailOption;
 
-  // Default criteria per subcategory (so criteria match the subcategory specs).
-  // e.g. Fashion → no Battery; Laptop → Price, RAM, Storage, Weight, etc.
-  final Map<String, List<String>> _defaultCriteriaBySubcategory = {
-    'Laptop': ['Price', 'RAM', 'Storage', 'Processor', 'Battery', 'Weight'],
-    'Smartphone': ['Price', 'RAM', 'Storage', 'Battery', 'Camera', 'Display'],
-    'Tablet': ['Price', 'RAM', 'Storage', 'Battery', 'Screen Size'],
-    'Monitor': ['Price', 'Screen Size', 'Refresh Rate', 'Resolution', 'Panel'],
-    'Gaming PC': ['Price', 'RAM', 'Storage', 'GPU', 'CPU Score'],
-    'Processor': ['Price', 'Cores', 'Threads', 'Base Clock', 'TDP'],
-    'Graphics Card': ['Price', 'VRAM', 'CUDA Cores', 'Boost Clock', 'TDP'],
-    'Course': ['Price', 'Rating', 'Duration', 'Instructor Experience'],
-    'Certification': [
-      'Price',
-      'Industry Recognition',
-      'Validity',
-      'Preparation Time',
-    ],
-    'Bootcamp': ['Price', 'Rating', 'Duration', 'Job Placement'],
-    'University': [
-      'Price',
-      'Campus Safety',
-      'Student Satisfaction',
-      'Job Placement Rate',
-    ],
-    'Training Program': ['Price', 'Rating', 'Duration', 'Curriculum Quality'],
-    'Dress': ['Price', 'Style', 'Material', 'Comfort', 'Durability'],
-    'Shoes': ['Price', 'Rating', 'Comfort', 'Weight', 'Durability'],
-    'Accessories': ['Price', 'Material', 'Style', 'Durability'],
-    'Bags': ['Price', 'Rating', 'Capacity', 'Weight', 'Durability'],
-    'Jewelry': ['Price', 'Material', 'Style', 'Durability'],
-    'Outerwear': [
-      'Price',
-      'Warmth',
-      'Water Resistance',
-      'Material',
-      'Durability',
-    ],
-  };
+  // Default criteria and priorities live in SubcategoryDefaults so the
+  // template migration can be tested against the same numbers.
+  Map<String, List<String>> get _defaultCriteriaBySubcategory =>
+      SubcategoryDefaults.criteriaBySubcategory;
 
-  // Default priority split for each subcategory's default criteria.
-  final Map<String, Map<String, double>> _defaultPrioritiesBySubcategory = {
-    'Laptop': {
-      'Price': 25,
-      'RAM': 20,
-      'Storage': 20,
-      'Processor': 20,
-      'Battery': 10,
-      'Weight': 5,
-    },
-    'Smartphone': {
-      'Price': 25,
-      'RAM': 15,
-      'Storage': 15,
-      'Battery': 20,
-      'Camera': 15,
-      'Display': 10,
-    },
-    'Tablet': {
-      'Price': 25,
-      'RAM': 15,
-      'Storage': 15,
-      'Battery': 25,
-      'Screen Size': 20,
-    },
-    'Monitor': {
-      'Price': 25,
-      'Screen Size': 20,
-      'Refresh Rate': 15,
-      'Resolution': 20,
-      'Panel': 20,
-    },
-    'Gaming PC': {
-      'Price': 20,
-      'RAM': 20,
-      'Storage': 15,
-      'GPU': 25,
-      'CPU Score': 20,
-    },
-    'Processor': {
-      'Price': 25,
-      'Cores': 20,
-      'Threads': 15,
-      'Base Clock': 20,
-      'TDP': 20,
-    },
-    'Graphics Card': {
-      'Price': 20,
-      'VRAM': 25,
-      'CUDA Cores': 20,
-      'Boost Clock': 15,
-      'TDP': 20,
-    },
-    'Course': {
-      'Price': 30,
-      'Rating': 25,
-      'Duration': 20,
-      'Instructor Experience': 25,
-    },
-    'Certification': {
-      'Price': 30,
-      'Industry Recognition': 25,
-      'Validity': 25,
-      'Preparation Time': 20,
-    },
-    'Bootcamp': {
-      'Price': 30,
-      'Rating': 25,
-      'Duration': 20,
-      'Job Placement': 25,
-    },
-    'University': {
-      'Price': 25,
-      'Campus Safety': 15,
-      'Student Satisfaction': 25,
-      'Job Placement Rate': 35,
-    },
-    'Training Program': {
-      'Price': 30,
-      'Rating': 25,
-      'Duration': 20,
-      'Curriculum Quality': 25,
-    },
-    'Dress': {
-      'Price': 30,
-      'Style': 25,
-      'Material': 20,
-      'Comfort': 15,
-      'Durability': 10,
-    },
-    'Shoes': {
-      'Price': 30,
-      'Rating': 20,
-      'Comfort': 25,
-      'Weight': 10,
-      'Durability': 15,
-    },
-    'Accessories': {'Price': 30, 'Material': 20, 'Style': 25, 'Durability': 25},
-    'Bags': {
-      'Price': 25,
-      'Rating': 20,
-      'Capacity': 20,
-      'Weight': 15,
-      'Durability': 20,
-    },
-    'Jewelry': {'Price': 30, 'Material': 20, 'Style': 25, 'Durability': 25},
-    'Outerwear': {
-      'Price': 25,
-      'Warmth': 20,
-      'Water Resistance': 15,
-      'Material': 20,
-      'Durability': 20,
-    },
-  };
+  Map<String, Map<String, double>> get _defaultPrioritiesBySubcategory =>
+      SubcategoryDefaults.prioritiesBySubcategory;
 
   @override
   void initState() {
@@ -259,6 +124,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     }
     if (widget.initialOptions != null) {
       _selectedOptions.addAll(widget.initialOptions!.take(_maxOptions));
+    }
+    if (widget.initialSpecs != null) {
+      _optionSpecs.addAll(widget.initialSpecs!);
     }
     if (widget.initialPriorities != null) {
       _priorities.addAll(widget.initialPriorities!);
@@ -1568,20 +1436,40 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     );
     if (shouldCalculate != true || !mounted) return;
 
-    final calculationComplete = await showDialog<bool>(
+    final input = _buildSawInput();
+    if (input == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Cannot calculate yet: the selected criteria need numeric values '
+            'for every option.',
+          ),
+          backgroundColor: AppColors.error80,
+        ),
+      );
+      return;
+    }
+
+    final repository = _decisionEngineRepository();
+    final computation = await showDialog<SawComputation>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const _ProcessingDecisionDialog(),
+      builder: (_) => _ProcessingDecisionDialog(
+        calculate: () => _calculateSaw(input, repository),
+      ),
     );
-    if (calculationComplete != true || !mounted) return;
+    if (computation == null || !mounted) return;
 
-    final rankedChoices = _selectedOptions.asMap().entries.map((entry) {
-      final score = (0.89 - entry.key * 0.06).clamp(0.50, 0.99);
-      return RankedChoice(
-        name: entry.value,
-        score: double.parse(score.toStringAsFixed(2)),
-      );
-    }).toList();
+    final rankedChoices = computation.result.ranking
+        .map(
+          (ranked) => RankedChoice(
+            name: ranked.alternative.name,
+            score: double.parse(
+              (ranked.compositeScore / 100).toStringAsFixed(4),
+            ),
+          ),
+        )
+        .toList();
 
     // Kunci kuota dibuat sekali untuk hasil keputusan ini, lalu dipakai ulang
     // oleh layar hasil dan semua simulasi What-If.
@@ -1594,6 +1482,11 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           category: _selectedCategory ?? 'Technology',
           subcategory: _selectedSubcategory ?? 'Laptop',
           choices: rankedChoices,
+          sawResult: computation.result,
+          matrix: computation.input.matrix,
+          criteriaMap: computation.input.criteriaMap,
+          weights: computation.input.weights,
+          excludedCriteria: computation.input.excludedCriteria,
           priorities: Map<String, dynamic>.from(
             _priorities.map((key, value) => MapEntry(key, value)),
           ),
@@ -1601,6 +1494,70 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         ),
       ),
     );
+  }
+
+  /// Spesifikasi opsi dari katalog (Supabase) dan data bawaan aplikasi.
+  Map<String, String> _specsForOption(String name) {
+    final specs = <String, String>{...?_optionSpecs[name]};
+    final item = _catalogItemFor(name);
+    if (item != null) {
+      for (final entry in item.atribut.entries) {
+        specs.putIfAbsent(entry.key, () => entry.value.toString());
+      }
+    }
+    return specs;
+  }
+
+  SawInput? _buildSawInput() {
+    final selected = _selectedCriteria.entries
+        .where((entry) => entry.value)
+        .map((entry) => entry.key)
+        .toList();
+    final specs = <String, Map<String, String>>{};
+    final prices = <String, double>{};
+    for (final option in _selectedOptions) {
+      specs[option] = _specsForOption(option);
+      final price = _catalogItemFor(option)?.harga;
+      if (price != null && price > 0) prices[option] = price;
+    }
+    return SawInputBuilder.build(
+      optionNames: List<String>.from(_selectedOptions),
+      specsByOption: specs,
+      catalogPrices: prices,
+      selectedCriteria: selected,
+      priorities: _priorities,
+    );
+  }
+
+  DecisionEngineRepositoryImpl? _decisionEngineRepository() {
+    try {
+      return context.read<DecisionEngineRepositoryImpl>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Hitung SAW lokal lebih dulu, lalu coba backend. Backend punya batas waktu
+  /// 4 detik; bila gagal, hasil lokal dengan rumus yang sama tetap dipakai.
+  Future<SawComputation> _calculateSaw(
+    SawInput input,
+    DecisionEngineRepositoryImpl? repository,
+  ) async {
+    final local = SAWCalculator.calculate(
+      matrix: input.matrix,
+      criteriaMap: input.criteriaMap,
+      weights: input.weights,
+    );
+    if (repository == null) {
+      return SawComputation(result: local, input: input);
+    }
+
+    final remote = await repository.calculateWithBackend(
+      matrix: input.matrix,
+      weights: input.weights,
+      criteriaMap: input.criteriaMap,
+    );
+    return SawComputation(result: remote ?? local, input: input);
   }
 
   @override
@@ -1623,195 +1580,200 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         unawaited(_handleLeaveRequest());
       },
       child: MobileBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: Text('Create New Decision', style: AppTypography.appBarTitle),
+        child: Scaffold(
           backgroundColor: Colors.transparent,
-          elevation: 0,
-          centerTitle: true,
-        ),
-        body: SingleChildScrollView(
-          controller: _scrollController,
-          padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Subtitle
-              Text(
-                'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
-                style: AppTypography.small.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 1. Choose Category
-              _buildSectionTitle('Choose Category'),
-              const SizedBox(height: AppSpacing.md),
-              _buildCategoryCards(),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 2. Choose Subcategory
-              if (_selectedCategory != null) ...[
-                _buildSectionTitle('Choose Subcategory'),
-                const SizedBox(height: AppSpacing.md),
-                _buildSubcategoryChips(),
-                const SizedBox(height: AppSpacing.xxl),
-              ],
-
-              // 3. Options Compared
-              _buildSectionTitle('Options Compared'),
-              const SizedBox(height: AppSpacing.md),
-              _buildOptionsSection(),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 4. Criteria
-              _buildSectionTitle('Criteria'),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Suggested criteria for comparing your options:',
-                style: AppTypography.small.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _buildCriteriaCheckboxes(),
-              if (_selectedCategory == null || _selectedSubcategory == null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: Text(
-                    'Select a category and subcategory to add personal criteria.',
-                    style: AppTypography.small.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ),
-              if (_personalCriteriaError != null) ...[
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            title: Text(
+              'Create New Decision',
+              style: AppTypography.appBarTitle,
+            ),
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            centerTitle: true,
+          ),
+          body: SingleChildScrollView(
+            controller: _scrollController,
+            padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Subtitle
                 Text(
-                  _personalCriteriaError!,
-                  style: AppTypography.small.copyWith(color: AppColors.error80),
+                  'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: OutlinedButton(
-                  onPressed:
-                      _selectedCategory == null ||
-                          _selectedSubcategory == null ||
-                          _isLoadingPersonalCriteria ||
-                          _isSavingPersonalCriteria
-                      ? null
-                      : _showAddCriteriaDialog,
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.buttonRadius,
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 1. Choose Category
+                _buildSectionTitle('Choose Category'),
+                const SizedBox(height: AppSpacing.md),
+                _buildCategoryCards(),
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 2. Choose Subcategory
+                if (_selectedCategory != null) ...[
+                  _buildSectionTitle('Choose Subcategory'),
+                  const SizedBox(height: AppSpacing.md),
+                  _buildSubcategoryChips(),
+                  const SizedBox(height: AppSpacing.xxl),
+                ],
+
+                // 3. Options Compared
+                _buildSectionTitle('Options Compared'),
+                const SizedBox(height: AppSpacing.md),
+                _buildOptionsSection(),
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 4. Criteria
+                _buildSectionTitle('Criteria'),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Suggested criteria for comparing your options:',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _buildCriteriaCheckboxes(),
+                if (_selectedCategory == null || _selectedSubcategory == null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Text(
+                      'Select a category and subcategory to add personal criteria.',
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.add,
-                        size: 20,
-                        color: AppColors.textPurple,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Add Criteria',
-                        style: AppTypography.buttonMedium.copyWith(
-                          color: AppColors.textPurple,
+                if (_personalCriteriaError != null) ...[
+                  Text(
+                    _personalCriteriaError!,
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.error80,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: OutlinedButton(
+                    onPressed:
+                        _selectedCategory == null ||
+                            _selectedSubcategory == null ||
+                            _isLoadingPersonalCriteria ||
+                            _isSavingPersonalCriteria
+                        ? null
+                        : _showAddCriteriaDialog,
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: AppColors.border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.buttonRadius,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 5. Set Priorities
-              _buildSectionTitle('Set Priorities'),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Enter a percentage for each criterion (0-100). The total is '
-                'checked automatically.',
-                style: AppTypography.small.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _distributePrioritiesEvenly,
-                  icon: const Icon(Icons.balance, size: 16),
-                  label: const Text('Split evenly'),
-                ),
-              ),
-              _buildPriorityHint(),
-              _buildPrioritySliders(),
-              const SizedBox(height: AppSpacing.md),
-              _buildTotalPriority(),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 6. Make a Decision Button
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: ElevatedButton(
-                  onPressed: _isCheckingDailyDecisionLimit
-                      ? null
-                      : _makeDecision,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.buttonRadius,
-                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.add,
+                          size: 20,
+                          color: AppColors.textPurple,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Add Criteria',
+                          style: AppTypography.buttonMedium.copyWith(
+                            color: AppColors.textPurple,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Text(
-                    _isCheckingDailyDecisionLimit
-                        ? 'Checking limit...'
-                        : 'Make a Decision',
-                    style: AppTypography.buttonLarge,
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 5. Set Priorities
+                _buildSectionTitle('Set Priorities'),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Enter a percentage for each criterion (0-100). The total is '
+                  'checked automatically.',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
                   ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-            ],
+                const SizedBox(height: AppSpacing.sm),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _distributePrioritiesEvenly,
+                    icon: const Icon(Icons.balance, size: 16),
+                    label: const Text('Split evenly'),
+                  ),
+                ),
+                _buildPriorityHint(),
+                _buildPrioritySliders(),
+                const SizedBox(height: AppSpacing.md),
+                _buildTotalPriority(),
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 6. Make a Decision Button
+                SizedBox(
+                  width: double.infinity,
+                  height: 56,
+                  child: ElevatedButton(
+                    onPressed: _isCheckingDailyDecisionLimit
+                        ? null
+                        : _makeDecision,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primaryDark,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.buttonRadius,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      _isCheckingDailyDecisionLimit
+                          ? 'Checking limit...'
+                          : 'Make a Decision',
+                      style: AppTypography.buttonLarge,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+              ],
+            ),
           ),
-        ),
-        bottomNavigationBar: BottomNavigation(
-          selectedIndex: 1,
-          onSelected: (index) {
-            switch (index) {
-              case 0:
-                unawaited(_handleLeaveRequest(route: '/dashboard'));
-                break;
-              case 1:
-                break;
-              case 2:
-                unawaited(_handleLeaveRequest(route: '/insight'));
-                break;
-              case 3:
-                unawaited(_handleLeaveRequest(route: '/history'));
-                break;
-              case 4:
-                unawaited(_handleLeaveRequest(route: '/profile'));
-                break;
-            }
-          },
-        ),
+          bottomNavigationBar: BottomNavigation(
+            selectedIndex: 1,
+            onSelected: (index) {
+              switch (index) {
+                case 0:
+                  unawaited(_handleLeaveRequest(route: '/dashboard'));
+                  break;
+                case 1:
+                  break;
+                case 2:
+                  unawaited(_handleLeaveRequest(route: '/insight'));
+                  break;
+                case 3:
+                  unawaited(_handleLeaveRequest(route: '/history'));
+                  break;
+                case 4:
+                  unawaited(_handleLeaveRequest(route: '/profile'));
+                  break;
+              }
+            },
+          ),
         ),
       ),
     );
@@ -1843,7 +1805,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     return active.isNotEmpty;
   }
 
-  String get _draftTitle => _selectedSubcategory ?? _selectedCategory ?? 'Decision';
+  String get _draftTitle =>
+      _selectedSubcategory ?? _selectedCategory ?? 'Decision';
 
   String get _draftStepName {
     if (_selectedCategory == null) return 'Step 1: Choose Category';
@@ -2629,6 +2592,32 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   (saving) => setDialogState(() => isSaving = saving),
                 ),
               ),
+              const SizedBox(height: AppSpacing.sm),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _newCriteriaController,
+                builder: (context, value, _) {
+                  final name = value.text.trim();
+                  if (name.isEmpty) {
+                    return Text(
+                      'The app sets the direction automatically from the '
+                      'criterion name. You do not need to choose.',
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    );
+                  }
+                  final classification = CriterionClassifier.classify(name);
+                  return Text(
+                    '$name · ${classification.directionLabel}. '
+                    '${classification.explanation}',
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.textPrimary,
+                      fontSize: 11,
+                    ),
+                  );
+                },
+              ),
             ],
           ),
           actions: [
@@ -3273,10 +3262,18 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     return Column(
       children: [
         ..._selectedCriteria.entries.map((entry) {
+          final classification = CriterionClassifier.classify(entry.key);
           return CheckboxListTile(
             value: entry.value,
             onChanged: (value) => _toggleCriteria(entry.key),
             title: Text(entry.key, style: AppTypography.body),
+            subtitle: Text(
+              classification.directionLabel,
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+              ),
+            ),
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
             dense: true,
@@ -3963,7 +3960,9 @@ class _ReviewSection extends StatelessWidget {
 }
 
 class _ProcessingDecisionDialog extends StatefulWidget {
-  const _ProcessingDecisionDialog();
+  const _ProcessingDecisionDialog({required this.calculate});
+
+  final Future<SawComputation> Function() calculate;
 
   @override
   State<_ProcessingDecisionDialog> createState() =>
@@ -3973,27 +3972,51 @@ class _ProcessingDecisionDialog extends StatefulWidget {
 class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
   static const _steps = [
     'Reviewing alternative data',
-    'Determining criteria weights',
-    'Performing normalization',
+    'Applying priority weights',
+    'Normalizing with max-min',
     'Calculating final scores',
   ];
 
+  /// Perhitungan asli biasanya selesai < 1 detik. Waktu tampil minimum dibuat
+  /// ~4 detik agar setiap langkah SAW terbaca, tetap di bawah batas 7 detik.
+  static const _minimumVisible = Duration(milliseconds: 4000);
+
   Timer? _timer;
   int _completedSteps = 0;
+  SawComputation? _result;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(milliseconds: 850), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
+      if (!mounted || _result != null || _error != null) return;
       setState(() {
-        _completedSteps++;
-        if (_completedSteps == _steps.length) timer.cancel();
+        if (_completedSteps < _steps.length - 1) _completedSteps++;
       });
     });
+    unawaited(_run());
+  }
+
+  Future<void> _run() async {
+    final startedAt = DateTime.now();
+    try {
+      final result = await widget.calculate();
+      final elapsed = DateTime.now().difference(startedAt);
+      if (elapsed < _minimumVisible) {
+        await Future<void>.delayed(_minimumVisible - elapsed);
+      }
+      if (!mounted) return;
+      _timer?.cancel();
+      setState(() {
+        _completedSteps = _steps.length;
+        _result = result;
+      });
+    } catch (error) {
+      _timer?.cancel();
+      if (!mounted) return;
+      setState(() => _error = error.toString());
+    }
   }
 
   @override
@@ -4004,7 +4027,8 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isComplete = _completedSteps == _steps.length;
+    final isComplete = _result != null;
+    final hasError = _error != null;
 
     return Dialog(
       backgroundColor: Colors.white,
@@ -4021,14 +4045,14 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
                 alignment: Alignment.centerRight,
                 child: IconButton(
                   tooltip: 'Close',
-                  onPressed: () => Navigator.of(context).pop(false),
+                  onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close, color: AppColors.textPurple),
                 ),
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (!isComplete)
+                  if (!isComplete && !hasError)
                     const Padding(
                       padding: EdgeInsets.only(right: 8),
                       child: SizedBox(
@@ -4041,16 +4065,18 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
                       ),
                     )
                   else
-                    const Padding(
-                      padding: EdgeInsets.only(right: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
                       child: Icon(
-                        Icons.check_circle,
-                        color: AppColors.success80,
+                        hasError ? Icons.error_outline : Icons.check_circle,
+                        color: hasError
+                            ? AppColors.error80
+                            : AppColors.success80,
                         size: 21,
                       ),
                     ),
                   Text(
-                    'Processing Decisions',
+                    hasError ? 'Calculation Failed' : 'Processing Decisions',
                     style: AppTypography.sectionInnerTitle.copyWith(
                       color: AppColors.textPurple,
                     ),
@@ -4059,7 +4085,11 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'MyChoice is comparing options based on your priorities.',
+                hasError
+                    ? _error!
+                    : 'MyChoice is scoring your options with SAW. The '
+                          'Decision Results button appears when every step is '
+                          'done.',
                 textAlign: TextAlign.center,
                 style: AppTypography.small.copyWith(
                   color: AppColors.textSecondary,
@@ -4069,10 +4099,10 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(20),
                 child: LinearProgressIndicator(
-                  value: _completedSteps / _steps.length,
+                  value: hasError ? 1 : _completedSteps / _steps.length,
                   minHeight: 12,
                   backgroundColor: AppColors.primary20,
-                  color: AppColors.primary88,
+                  color: hasError ? AppColors.error80 : AppColors.primary88,
                 ),
               ),
               const SizedBox(height: 22),
@@ -4105,8 +4135,18 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
+                    onPressed: () => Navigator.of(context).pop(_result),
                     child: const Text('Decision Results'),
+                  ),
+                ),
+              ],
+              if (hasError) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
                   ),
                 ),
               ],
