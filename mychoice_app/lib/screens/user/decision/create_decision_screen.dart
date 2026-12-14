@@ -12,9 +12,11 @@ import 'package:mychoice_app/core/widgets/basic_daily_decision_limit_dialog.dart
 import 'package:mychoice_app/core/utils/decision_key.dart';
 import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
 import 'package:mychoice_app/features/alternative_management/domain/repositories/personal_alternative_repository.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/repositories/personal_criteria_repository.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_classifier.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/services/subcategory_defaults.dart';
+import 'package:mychoice_app/features/katalog/domain/entities/katalog_criterion.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
 import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
@@ -22,6 +24,7 @@ import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_re
 import 'package:mychoice_app/features/decision_engine/data/datasources/saw_calculator.dart';
 import 'package:mychoice_app/features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_computation.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/criterion_analysis_policy.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/saw_input_builder.dart';
 import 'package:provider/provider.dart';
 import '../history/history_detail_screen.dart';
@@ -98,6 +101,11 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   bool _isLoadingCatalogOptions = false;
   String? _catalogOptionsError;
 
+  // Criteria rows from the Supabase `criteria` table for the selected
+  // subcategory. These win over `SubcategoryDefaults` so the labels in the app
+  // are the same labels the catalog values are stored under.
+  final List<KatalogCriterion> _catalogCriteria = [];
+
   // Detail panel for the option the user tapped, plus the scroll controller
   // used to bring that panel into view.
   final ScrollController _scrollController = ScrollController();
@@ -121,6 +129,12 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     if (widget.initialSubcategory != null) {
       _selectedSubcategory = widget.initialSubcategory;
       _applyCriteriaForSubcategory(widget.initialSubcategory!);
+    }
+    if (widget.initialSubcategory != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_loadCatalogCriteria(widget.initialSubcategory!));
+      });
     }
     if (widget.initialOptions != null) {
       _selectedOptions.addAll(widget.initialOptions!.take(_maxOptions));
@@ -487,8 +501,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   List<String> get _criteriaForPersonalOption {
     final criteria = <String>[];
-    for (final criterion
-        in _defaultCriteriaBySubcategory[_selectedSubcategory] ?? const []) {
+    final subcategory = _selectedSubcategory;
+    final defaults = subcategory == null ? null : _criteriaLabelsFor(subcategory);
+    for (final criterion in defaults ?? const <String>[]) {
       if (!criteria.contains(criterion)) criteria.add(criterion);
     }
     for (final criterion in _selectedCriteria.keys) {
@@ -529,6 +544,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _selectedSubcategory = subcategory;
       _detailOption = null;
       _catalogItems.clear();
+      _catalogCriteria.clear();
       _catalogOptionsError = null;
       _isLoadingCatalogOptions = false;
       _personalOptions.clear();
@@ -538,6 +554,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _personalCriteriaError = null;
     });
     _applyCriteriaForSubcategory(subcategory);
+    unawaited(_loadCatalogCriteria(subcategory));
     unawaited(_loadPersonalOptions(subcategory));
     unawaited(_loadCatalogOptions(subcategory));
     if (category != null) {
@@ -653,9 +670,122 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     }
   }
 
+  /// Loads the criteria of [subcategory] from the `criteria` table. The app
+  /// list then matches the catalog data, so every criterion can be scored.
+  Future<void> _loadCatalogCriteria(String subcategory) async {
+    final repository = Provider.of<KatalogRepository?>(context, listen: false);
+    if (repository == null) return;
+    try {
+      final criteria = await repository.getCriteria(subcategory);
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _catalogCriteria
+          ..clear()
+          ..addAll(criteria);
+      });
+      if (criteria.isNotEmpty) _applyCriteriaForSubcategory(subcategory);
+    } catch (_) {
+      // Keep the built-in defaults when the catalog criteria are unavailable.
+    }
+  }
+
+  /// Criteria labels of the selected subcategory: database first, built-in
+  /// defaults as fallback. Descriptive labels such as `Level` or `Material`
+  /// are left out because they have no better/worse direction to score, and
+  /// labels whose catalog data has no number are left out too, so the list
+  /// only holds criteria that really enter the SAW count.
+  List<String>? _criteriaLabelsFor(String subcategory) {
+    final labels = _baseCriteriaLabelsFor(subcategory);
+    if (labels == null || labels.isEmpty) return labels;
+    return _scorableCriteriaLabels(labels);
+  }
+
+  /// Criteria labels of the subcategory before the catalog data check.
+  List<String>? _baseCriteriaLabelsFor(String subcategory) {
+    if (_catalogCriteria.isNotEmpty) {
+      final labels = [
+        for (final criterion in _catalogCriteria)
+          if (CriterionAnalysisPolicy.canAnalyze(
+            name: criterion.name,
+            attributeKey: criterion.attributeKey,
+          ))
+            criterion.name,
+      ];
+      if (labels.isNotEmpty) return labels;
+    }
+    return _defaultCriteriaBySubcategory[subcategory];
+  }
+
+  /// Keeps only criteria that have a number in the catalog for at least one
+  /// option of the subcategory. Example: Monitor `Screen size` has no `size`
+  /// value in any row, so it would get a weight but never be counted.
+  List<String> _scorableCriteriaLabels(List<String> labels) {
+    final options = _availableOptions;
+    if (options.isEmpty) return labels;
+    final specs = <String, Map<String, String>>{
+      for (final option in options) option: _specsForOption(option),
+    };
+    final scorable = [
+      for (final label in labels)
+        if (options.any(
+          (option) =>
+              SawInputBuilder.parseCriterionValue(
+                criterion: label,
+                specs: specs[option],
+                catalogPrice: _catalogItemFor(option)?.harga,
+              ) !=
+              null,
+        ))
+          label,
+    ];
+    // Keep the full list when nothing can be scored; an empty list would stop
+    // the user from building a decision at all.
+    return scorable.isEmpty ? labels : scorable;
+  }
+
+  /// Removes criteria that cannot be scored once the catalog options load.
+  /// The check needs their values, so it cannot run before the options are in.
+  void _dropUnscorableCriteria(String subcategory) {
+    final base = _baseCriteriaLabelsFor(subcategory);
+    if (base == null || base.isEmpty) return;
+    final scorable = _scorableCriteriaLabels(base).toSet();
+    final toRemove = _selectedCriteria.keys
+        .where((label) => base.contains(label) && !scorable.contains(label))
+        .toList();
+    if (toRemove.isEmpty) return;
+    setState(() {
+      for (final label in toRemove) {
+        _selectedCriteria.remove(label);
+        _priorities.remove(label);
+      }
+      _normalizePriorities();
+    });
+    _syncPriorityControllers();
+  }
+
+  /// Scales the active priorities back to 100% without changing their ratio.
+  void _normalizePriorities() {
+    final active = _selectedCriteria.entries
+        .where((entry) => entry.value)
+        .map((entry) => entry.key)
+        .toList();
+    if (active.isEmpty) return;
+    final total = active.fold<double>(
+      0,
+      (sum, key) => sum + (_priorities[key] ?? 0),
+    );
+    if (total <= 0) {
+      _rebalancePriorities();
+      return;
+    }
+    for (final key in active) {
+      _priorities[key] = (_priorities[key] ?? 0) / total * 100;
+    }
+  }
+
   void _applyCriteriaForSubcategory(String subcategory) {
-    final defaults = _defaultCriteriaBySubcategory[subcategory];
-    if (defaults == null) return;
+    final defaults = _criteriaLabelsFor(subcategory);
+    if (defaults == null || defaults.isEmpty) return;
 
     final newCriteria = <String, bool>{};
     final newPriorities = <String, double>{};
@@ -734,8 +864,16 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   /// Converts a criterion label to the `catalog_options.atribut` key,
-  /// e.g. `Screen Size` → `screen_size`, `Price` → `harga`.
+  /// e.g. `Screen Size` → `screen_size`, `Price` → `harga`. The key stored in
+  /// the `criteria` table wins when the label has one.
   String _attributeKeyFor(String label) {
+    for (final criterion in _catalogCriteria) {
+      if (criterion.name.trim().toLowerCase() == label.trim().toLowerCase()) {
+        final key = criterion.attributeKey;
+        if (key != null && key.isNotEmpty) return key;
+        break;
+      }
+    }
     if (label.trim().toLowerCase() == 'price') return 'harga';
     return label
         .trim()
@@ -1501,11 +1639,32 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     final specs = <String, String>{...?_optionSpecs[name]};
     final item = _catalogItemFor(name);
     if (item != null) {
+      // Also index every value under its criterion label, so `Battery life`
+      // finds the `battery` value that the SAW builder looks for by label.
+      for (final criterion in _catalogCriteria) {
+        final key = criterion.attributeKey;
+        if (key == null || key.isEmpty) continue;
+        final value = item.atribut[key]?.toString().trim() ?? '';
+        if (value.isEmpty) continue;
+        specs.putIfAbsent(criterion.name, () => value);
+      }
       for (final entry in item.atribut.entries) {
         specs.putIfAbsent(entry.key, () => entry.value.toString());
       }
     }
     return specs;
+  }
+
+  /// Cost/benefit direction of the selected criteria, taken from the
+  /// `criteria` table when the subcategory has rows there.
+  Map<String, CriterionType>? _criterionTypes() {
+    if (_catalogCriteria.isEmpty) return null;
+    return {
+      for (final criterion in _catalogCriteria)
+        criterion.name: criterion.isCost
+            ? CriterionType.cost
+            : CriterionType.benefit,
+    };
   }
 
   SawInput? _buildSawInput() {
@@ -1526,6 +1685,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       catalogPrices: prices,
       selectedCriteria: selected,
       priorities: _priorities,
+      criterionTypes: _criterionTypes(),
     );
   }
 
@@ -1632,7 +1792,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 _buildSectionTitle('Criteria'),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Suggested criteria for comparing your options:',
+                  'Suggested criteria for comparing your options. Criteria '
+                  'without a number in the catalog are not listed.',
                   style: AppTypography.small.copyWith(
                     color: AppColors.textSecondary,
                   ),
@@ -2128,12 +2289,12 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   Widget _buildOptionDetail(String option) {
     final item = _catalogItemFor(option);
 
-    final specifications = <String>[];
+    final rawSpecifications = <String>[];
     if (item != null && (item.spesifikasi ?? '').trim().isNotEmpty) {
       for (final part in item.spesifikasi!.split(RegExp(r'[;\n]'))) {
         final text = part.trim();
         if (text.isNotEmpty && text.toLowerCase() != 'n/a') {
-          specifications.add(text);
+          rawSpecifications.add(text);
         }
       }
     }
@@ -2155,6 +2316,28 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         }
         attributes.add(MapEntry(_attributeLabel(key), value));
       }
+    }
+
+    // `catalog_options.spesifikasi` is built from the same values as
+    // `catalog_options.atribut`, so keep only specification lines that the
+    // attribute table does not show yet. Price and rating have their own
+    // badges, so they are skipped here as well.
+    final shownLabels = <String>{
+      for (final attribute in attributes) _labelKey(attribute.key),
+      'price',
+      'harga',
+      'rating',
+    };
+    final specifications = <String>[];
+    for (final specification in rawSpecifications) {
+      final separator = specification.indexOf(':');
+      if (separator > 0 &&
+          shownLabels.contains(
+            _labelKey(specification.substring(0, separator)),
+          )) {
+        continue;
+      }
+      specifications.add(specification);
     }
 
     final hasCatalogData =
@@ -2359,6 +2542,11 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     );
   }
 
+  /// Lowercase label without punctuation, used to compare a specification
+  /// line with an attribute row.
+  String _labelKey(String label) =>
+      label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
   Widget _buildOptionDetailTitle(String title) => Padding(
     padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: 2),
     child: Text(
@@ -2488,6 +2676,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         }
         _isLoadingCatalogOptions = false;
       });
+      _dropUnscorableCriteria(subcategory);
     } catch (error) {
       if (!mounted || _selectedSubcategory != subcategory) return;
       setState(() {

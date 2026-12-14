@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../../core/config/explanation_source_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/mobile_background.dart';
@@ -213,10 +212,6 @@ class DetailAnalysisScreen extends StatelessWidget {
               fontWeight: FontWeight.w400,
             ),
           ),
-        if (ExplanationSourceConfig.showLabel && explanation != null) ...[
-          const SizedBox(height: 8),
-          _buildSourceBadge(explanation),
-        ],
         if (narrative != null && narrative.contributions.isNotEmpty) ...[
           const SizedBox(height: 22),
           Text(
@@ -261,32 +256,6 @@ class DetailAnalysisScreen extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-
-  /// Penanda dari mana teks penjelasan berasal. Tampil di build debug, dan di
-  /// build profile/release bila dibangun dengan
-  /// `--dart-define=SHOW_EXPLANATION_SOURCE=true`.
-  Widget _buildSourceBadge(DecisionExplanation explanation) {
-    final label = switch (explanation.source) {
-      DecisionExplanationSource.template => 'saved template',
-      DecisionExplanationSource.ai => 'AI',
-      DecisionExplanationSource.prepared => 'local prepared text',
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppColors.primary20,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.primary40),
-      ),
-      child: Text(
-        '${ExplanationSourceConfig.labelPrefix}$label',
-        style: AppTypography.small.copyWith(
-          color: AppColors.textSecondary,
-          fontSize: 9,
-        ),
-      ),
     );
   }
 

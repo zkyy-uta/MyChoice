@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mychoice_app/features/katalog/domain/entities/katalog_criterion.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
 import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
 import 'package:mychoice_app/screens/user/decision/create_decision_screen.dart';
@@ -27,6 +28,10 @@ class _PhoneKatalogRepository implements KatalogRepository {
   @override
   Future<List<KatalogItem>> getBySubKategori(String namaSubKategori) async =>
       items;
+
+  @override
+  Future<List<KatalogCriterion>> getCriteria(String namaSubKategori) async =>
+      const [];
 
   @override
   Future<KatalogItem?> getById(String idPilihanKatalog) async {
