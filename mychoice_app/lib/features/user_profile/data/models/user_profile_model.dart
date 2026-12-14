@@ -10,6 +10,7 @@ class UserProfileModel {
     required this.plan,
     required this.createdAt,
     this.avatarPath,
+    this.planExpiresAt,
   });
 
   final String id;
@@ -19,6 +20,7 @@ class UserProfileModel {
   final String plan;
   final DateTime createdAt;
   final String? avatarPath;
+  final DateTime? planExpiresAt;
 
   factory UserProfileModel.fromJson(Map<String, dynamic> json) {
     return UserProfileModel(
@@ -31,6 +33,9 @@ class UserProfileModel {
           DateTime.tryParse(json['tanggal_dibuat'] as String? ?? '') ??
           DateTime.now(),
       avatarPath: json['avatar_path'] as String?,
+      planExpiresAt: DateTime.tryParse(
+        json['plan_expires_at'] as String? ?? '',
+      ),
     );
   }
 
@@ -51,6 +56,7 @@ class UserProfileModel {
       plan: plan,
       createdAt: createdAt,
       avatarPath: avatarPath,
+      planExpiresAt: planExpiresAt,
     );
   }
 

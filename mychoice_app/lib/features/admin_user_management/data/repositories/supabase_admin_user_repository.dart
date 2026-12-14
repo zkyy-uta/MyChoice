@@ -18,6 +18,9 @@ class SupabaseAdminUserRepository implements AdminUserRepository {
         ? AdminUserStatus.active
         : AdminUserStatus.inactive,
     createdAt: DateTime.tryParse(row['tanggal_dibuat'] as String? ?? ''),
+    planExpiresAt: DateTime.tryParse(
+      row['plan_expires_at'] as String? ?? '',
+    ),
   );
 
   @override
@@ -32,9 +35,9 @@ class SupabaseAdminUserRepository implements AdminUserRepository {
       }
       return rows
           .map((row) => _mapRow(Map<String, dynamic>.from(row as Map)))
-          // Akun admin tidak ditampilkan pada dashboard maupun User Management;
-          // daftar hanya berisi akun pengguna dengan plan basic/premium.
-          .where((user) => user.role != 'admin')
+          // Akun admin ikut ditampilkan di User Management, tetapi seluruh
+          // aksinya dikunci di UI agar tidak ada admin yang bisa mengubah
+          // role/plan/status akun admin lain (termasuk dirinya sendiri).
           .toList();
     } on PostgrestException catch (error) {
       throw Exception('Failed to load user accounts: ${error.message}');

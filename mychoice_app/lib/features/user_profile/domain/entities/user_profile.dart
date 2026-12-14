@@ -9,6 +9,7 @@ class UserProfile {
     required this.createdAt,
     this.avatarPath,
     this.avatarUrl,
+    this.planExpiresAt,
   });
 
   final String id;
@@ -19,6 +20,9 @@ class UserProfile {
   final DateTime createdAt;
   final String? avatarPath;
   final String? avatarUrl;
+
+  /// Tanggal berakhir masa aktif premium (dari kolom `plan_expires_at`).
+  final DateTime? planExpiresAt;
 
   /// Apakah pengguna adalah admin.
   bool get isAdmin => role == 'admin';
@@ -36,6 +40,7 @@ class UserProfile {
     DateTime? createdAt,
     String? avatarPath,
     String? avatarUrl,
+    DateTime? planExpiresAt,
   }) {
     return UserProfile(
       id: id ?? this.id,
@@ -46,6 +51,7 @@ class UserProfile {
       createdAt: createdAt ?? this.createdAt,
       avatarPath: avatarPath ?? this.avatarPath,
       avatarUrl: avatarUrl ?? this.avatarUrl,
+      planExpiresAt: planExpiresAt ?? this.planExpiresAt,
     );
   }
 

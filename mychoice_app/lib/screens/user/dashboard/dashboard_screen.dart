@@ -6,7 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/bottom_navigation.dart';
-import '../history/history_sample_data.dart';
+import '../../../features/dashboard/presentation/providers/dashboard_provider.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -16,12 +16,32 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  void _createNewDecision() {
-    Navigator.of(context).pushNamed('/create-decision');
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<DashboardProvider>().load();
+    });
   }
 
-  void _continueDecision(String title) {
-    Navigator.of(context).pushNamed('/continue-decision', arguments: title);
+  void _refreshDashboard() {
+    context.read<DashboardProvider>().load(showLoading: false);
+  }
+
+  Future<void> _createNewDecision() async {
+    await Navigator.of(context).pushNamed('/create-decision');
+    if (!mounted) return;
+    _refreshDashboard();
+  }
+
+  Future<void> _continueDecision({String? draftId}) async {
+    await Navigator.of(context).pushNamed(
+      '/continue-decision',
+      arguments: draftId,
+    );
+    if (!mounted) return;
+    _refreshDashboard();
   }
 
   void _onNavigation(int index) {
@@ -49,304 +69,383 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ).showSnackBar(SnackBar(content: Text('$feature feature coming soon')));
   }
 
+  IconData _iconForCategory(String category) {
+    switch (category.toLowerCase()) {
+      case 'education':
+        return Icons.school;
+      case 'fashion':
+        return Icons.checkroom;
+      default:
+        return Icons.laptop_mac;
+    }
+  }
+
+  Color _colorForCategory(String category) {
+    switch (category.toLowerCase()) {
+      case 'education':
+        return AppColors.categoryEducation;
+      case 'fashion':
+        return AppColors.categoryFashion;
+      default:
+        return AppColors.categoryTechnology;
+    }
+  }
+
+  String _dateGroup(DateTime date) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(date.year, date.month, date.day);
+    final difference = today.difference(day).inDays;
+    if (difference <= 0) return 'Today';
+    if (difference == 1) return 'Yesterday';
+    if (difference < 7) return 'This Week';
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final userName = context.watch<AuthProvider>().user?.name.trim();
+    final dashboard = context.watch<DashboardProvider>();
+    final overview = dashboard.overview;
+    final drafts = overview.drafts;
 
     return Scaffold(
       backgroundColor: AppColors.surfaceLight,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.only(
-            bottom: 0, // Space for bottom nav bar
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header Section
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
-                decoration: const BoxDecoration(
-                  gradient: AppColors.backgroundGradient,
-                  borderRadius: BorderRadius.vertical(
-                    bottom: Radius.circular(24),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // User Greeting
-                    Row(
-                      children: [
-                        // Avatar
-                        CircleAvatar(
-                          radius: 24,
-                          backgroundColor: Colors.white,
-                          backgroundImage: const NetworkImage(
-                            'avatar_default.jpeg',
-                          ),
-                          onBackgroundImageError: (exception, stackTrace) {},
-                          child: const Icon(
-                            Icons.person,
-                            color: AppColors.primary88,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Hello!',
-                                style: AppTypography.body.copyWith(
-                                  color: Colors.white.withValues(alpha: 0.9),
-                                ),
-                              ),
-                              Text(
-                                userName == null || userName.isEmpty
-                                    ? 'User'
-                                    : userName,
-                                style: AppTypography.sectionTitle.copyWith(
-                                  color: AppColors.textWhite,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        // Notification Icon
-                        IconButton(
-                          onPressed: () => _showComingSoon('Notifications'),
-                          icon: const Icon(
-                            Icons.notifications_outlined,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-
-                    // Tagline
-                    Text(
-                      'Ready to make a better choice?',
-                      style: AppTypography.body.copyWith(
-                        color: Colors.white.withValues(alpha: 0.8),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: AppSpacing.screenHorizontal),
-
-              // Create New Decision Button
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 60,
-                  child: ElevatedButton.icon(
-                    onPressed: _createNewDecision,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
-                    ),
-                    icon: const Icon(Icons.add, color: Colors.white),
-                    label: Text(
-                      'Create New Decision',
-                      style: AppTypography.buttonLarge,
+        child: RefreshIndicator(
+          onRefresh: () => dashboard.load(showLoading: false),
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(
+              bottom: 0, // Space for bottom nav bar
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header Section
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
+                  decoration: const BoxDecoration(
+                    gradient: AppColors.backgroundGradient,
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(24),
                     ),
                   ),
-                ),
-              ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // User Greeting
+                      Row(
+                        children: [
+                          // Avatar
+                          CircleAvatar(
+                            radius: 24,
+                            backgroundColor: Colors.white,
+                            backgroundImage: const NetworkImage(
+                              'avatar_default.jpeg',
+                            ),
+                            onBackgroundImageError: (exception, stackTrace) {},
+                            child: const Icon(
+                              Icons.person,
+                              color: AppColors.primary88,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Hello!',
+                                  style: AppTypography.body.copyWith(
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                  ),
+                                ),
+                                Text(
+                                  userName == null || userName.isEmpty
+                                      ? 'User'
+                                      : userName,
+                                  style: AppTypography.sectionTitle.copyWith(
+                                    color: AppColors.textWhite,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          // Notification Icon
+                          IconButton(
+                            onPressed: () => _showComingSoon('Notifications'),
+                            icon: const Icon(
+                              Icons.notifications_outlined,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
 
-              const SizedBox(height: AppSpacing.xxl),
-
-              // Continue Your Decision Section
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Continue Your Decision',
-                      style: AppTypography.sectionTitle,
-                    ),
-                    TextButton(
-                      onPressed: () =>
-                          Navigator.of(context).pushNamed('/continue-decision'),
-                      child: Text(
-                        'View All',
-                        style: AppTypography.buttonMedium.copyWith(
-                          color: AppColors.primary88,
+                      // Tagline
+                      Text(
+                        'Ready to make a better choice?',
+                        style: AppTypography.body.copyWith(
+                          color: Colors.white.withValues(alpha: 0.8),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
 
-              // Ongoing Decisions Horizontal List
-              SizedBox(
-                height: 160,
-                child: ListView(
+                const SizedBox(height: AppSpacing.screenHorizontal),
+
+                // Create New Decision Button
+                Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.screenHorizontal,
                   ),
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    _OngoingDecisionCard(
-                      category: 'Technology',
-                      title: 'Laptop',
-                      subtitle: '(3 choices, 5 criteria)',
-                      progress: 0.7,
-                      color: AppColors.categoryTechnology,
-                      icon: Icons.laptop_mac,
-                      onTap: () => _continueDecision('Laptop'),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    _OngoingDecisionCard(
-                      category: 'Education',
-                      title: 'Course',
-                      subtitle: '(3 choices, 5 criteria)',
-                      progress: 0.4,
-                      color: AppColors.categoryEducation,
-                      icon: Icons.school,
-                      onTap: () => _continueDecision('Course'),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    _OngoingDecisionCard(
-                      category: 'Technology',
-                      title: 'Smartphone',
-                      subtitle: '(3 choices, 5 criteria)',
-                      progress: 0.85,
-                      color: AppColors.categoryTechnology,
-                      icon: Icons.smartphone,
-                      onTap: () => _continueDecision('Smartphone'),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: AppSpacing.xxl),
-
-              // Decision Summary Section
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
-                ),
-                child: Text(
-                  'Decision Summary',
-                  style: AppTypography.sectionTitle,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              // Summary Stats
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
-                ),
-                child: const Row(
-                  children: [
-                    Expanded(
-                      child: _SummaryCard(
-                        count: '12',
-                        label: 'Decision',
-                        color: AppColors.primary88,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 60,
+                    child: ElevatedButton.icon(
+                      onPressed: _createNewDecision,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryDark,
+                      ),
+                      icon: const Icon(Icons.add, color: Colors.white),
+                      label: Text(
+                        'Create New Decision',
+                        style: AppTypography.buttonLarge,
                       ),
                     ),
-                    SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: _SummaryCard(
-                        count: '8',
-                        label: 'What-If',
-                        color: AppColors.categoryEducation,
-                      ),
-                    ),
-                    SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: _SummaryCard(
-                        count: '6',
-                        label: 'Review',
-                        color: AppColors.categoryFashion,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
 
-              const SizedBox(height: AppSpacing.xxl),
+                if (dashboard.error != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.screenHorizontal,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_outlined,
+                          size: 18,
+                          color: AppColors.error80,
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: Text(
+                            'Dashboard data could not be loaded.',
+                            style: AppTypography.small.copyWith(
+                              color: AppColors.error80,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => dashboard.load(),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
-              // Recent Decision Section
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
+                const SizedBox(height: AppSpacing.xxl),
+
+                // Continue Your Decision Section
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screenHorizontal,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Continue Your Decision',
+                        style: AppTypography.sectionTitle,
+                      ),
+                      TextButton(
+                        onPressed: () => _continueDecision(),
+                        child: Text(
+                          'View All',
+                          style: AppTypography.buttonMedium.copyWith(
+                            color: AppColors.primary88,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Recent Decision', style: AppTypography.sectionTitle),
-                    TextButton(
-                      onPressed: () =>
-                          Navigator.of(context).pushNamed('/history'),
-                      child: Text(
-                        'View All',
-                        style: AppTypography.buttonMedium.copyWith(
+                const SizedBox(height: AppSpacing.md),
+
+                // Ongoing Decisions Horizontal List (saved drafts)
+                SizedBox(
+                  height: 160,
+                  child: dashboard.isLoading && !dashboard.hasLoaded
+                      ? const Center(child: CircularProgressIndicator())
+                      : drafts.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.screenHorizontal,
+                          ),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(AppSpacing.lg),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.cardRadius,
+                              ),
+                            ),
+                            child: Text(
+                              'No decision in progress. If you leave Create '
+                              'New Decision before finishing, your setup is '
+                              'saved here.',
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.screenHorizontal,
+                          ),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: drafts.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(width: AppSpacing.md),
+                          itemBuilder: (context, index) {
+                            final draft = drafts[index];
+                            return _OngoingDecisionCard(
+                              category: draft.category,
+                              title: draft.subcategory ?? draft.title,
+                              subtitle:
+                                  '(${draft.options.length} choices, '
+                                  '${draft.criteria.length} criteria)',
+                              progress: draft.progress,
+                              color: _colorForCategory(draft.category),
+                              icon: _iconForCategory(draft.category),
+                              onTap: () =>
+                                  _continueDecision(draftId: draft.id),
+                            );
+                          },
+                        ),
+                ),
+
+                const SizedBox(height: AppSpacing.xxl),
+
+                // Decision Summary Section
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screenHorizontal,
+                  ),
+                  child: Text(
+                    'Decision Summary',
+                    style: AppTypography.sectionTitle,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // Summary Stats
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screenHorizontal,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _SummaryCard(
+                          count: '${overview.decisionCount}',
+                          label: 'Decision',
                           color: AppColors.primary88,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              // Recent Decisions List (dynamically from shared decision history)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenHorizontal,
-                ),
-                child: Column(
-                  children: historySampleDecisions.take(3).map((decision) {
-                    final Color cardColor;
-                    final IconData cardIcon;
-                    switch (decision.category.toLowerCase()) {
-                      case 'education':
-                        cardColor = AppColors.categoryEducation;
-                        cardIcon = Icons.school;
-                        break;
-                      case 'fashion':
-                        cardColor = AppColors.categoryFashion;
-                        cardIcon = Icons.checkroom;
-                        break;
-                      default:
-                        cardColor = AppColors.categoryTechnology;
-                        cardIcon = Icons.laptop_mac;
-                    }
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                      child: _RecentDecisionCard(
-                        category: decision.category,
-                        title: decision.title,
-                        subtitle:
-                            'Score: ${(decision.score * 100).toInt()}% · ${decision.dateGroup}',
-                        status: decision.status,
-                        icon: cardIcon,
-                        color: cardColor,
-                        onTap: () =>
-                            Navigator.of(context).pushNamed('/history'),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: _SummaryCard(
+                          count: '${overview.whatIfCount}',
+                          label: 'What-If',
+                          color: AppColors.categoryEducation,
+                        ),
                       ),
-                    );
-                  }).toList(),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: _SummaryCard(
+                          count: '${overview.reviewCount}',
+                          label: 'Review',
+                          color: AppColors.categoryFashion,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+
+                const SizedBox(height: AppSpacing.xxl),
+
+                // Recent Decision Section
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screenHorizontal,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Recent Decision', style: AppTypography.sectionTitle),
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.of(context).pushNamed('/history'),
+                        child: Text(
+                          'View All',
+                          style: AppTypography.buttonMedium.copyWith(
+                            color: AppColors.primary88,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // Recent Decisions List (from user's decision history)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screenHorizontal,
+                  ),
+                  child: overview.recentDecisions.isEmpty
+                      ? Text(
+                          'No decisions saved yet.',
+                          style: AppTypography.small.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        )
+                      : Column(
+                          children: overview.recentDecisions.map((decision) {
+                            return Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.md,
+                              ),
+                              child: _RecentDecisionCard(
+                                category: decision.category,
+                                title: decision.title,
+                                subtitle:
+                                    'Score: '
+                                    '${(decision.score * 100).toInt()}% · '
+                                    '${_dateGroup(decision.decisionDate)}',
+                                status: decision.status,
+                                icon: _iconForCategory(decision.category),
+                                color: _colorForCategory(decision.category),
+                                onTap: () => Navigator.of(
+                                  context,
+                                ).pushNamed('/history'),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

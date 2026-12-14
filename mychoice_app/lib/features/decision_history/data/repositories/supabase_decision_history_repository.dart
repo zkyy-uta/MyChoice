@@ -87,35 +87,20 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
 
   @override
   Future<List<DecisionHistory>> getDecisionHistories() async {
-    final userId = _currentUserId;
-
     try {
-      // Query decision_histories langsung dengan left join ke reviews
-      final response = await _client
-          .from('decision_histories')
-          .select('''
-            *,
-            decision_history_reviews (
-              rating,
-              review,
-              updated_at
-            )
-          ''')
-          .eq('user_id', userId)
-          .order('created_at', ascending: false);
-
-      final List<dynamic> data = response as List<dynamic>;
-      return data.map((e) {
-        final row = Map<String, dynamic>.from(e as Map);
-        // Flatten review data ke level atas agar model bisa parsing
-        final reviews = row['decision_history_reviews'] as List<dynamic>?;
-        if (reviews != null && reviews.isNotEmpty) {
-          final reviewData = Map<String, dynamic>.from(reviews.first as Map);
-          row['rating'] = reviewData['rating'];
-          row['review'] = reviewData['review'];
-        }
-        return DecisionHistoryModel.fromJson(row).toEntity();
-      }).toList();
+      // RPC ini sekaligus menghapus riwayat yang melewati batas paket:
+      // Basic 7 hari, Premium/Admin 30 hari.
+      final response = await _client.rpc('get_user_decision_histories');
+      if (response is! List) {
+        throw const FormatException('Respons riwayat keputusan tidak valid.');
+      }
+      return response
+          .map(
+            (row) => DecisionHistoryModel.fromJson(
+              Map<String, dynamic>.from(row as Map),
+            ).toEntity(),
+          )
+          .toList();
     } on PostgrestException catch (e) {
       throw Exception('Gagal memuat riwayat keputusan: ${e.message}');
     } on Object catch (e) {
@@ -125,37 +110,18 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
 
   @override
   Future<DecisionHistory?> getDecisionHistoryById(String id) async {
-    final userId = _currentUserId;
-
     try {
-      final response = await _client
-          .from('decision_histories')
-          .select('''
-            *,
-            decision_history_reviews (
-              rating,
-              review,
-              updated_at
-            )
-          ''')
-          .eq('id', id)
-          .eq('user_id', userId)
-          .maybeSingle();
-
-      if (response == null) return null;
-
-      final data = Map<String, dynamic>.from(response as Map);
-
-      // Gabungkan data ulasan ke level atas agar model dapat mem-parsinya
-      final reviews = data['decision_history_reviews'] as List<dynamic>?;
-      if (reviews != null && reviews.isNotEmpty) {
-        final reviewData = Map<String, dynamic>.from(reviews.first as Map);
-        data['rating'] = reviewData['rating'];
-        data['review'] = reviewData['review'];
-        data['updated_at'] = reviewData['updated_at'] ?? data['updated_at'];
+      final response = await _client.rpc(
+        'get_user_decision_history',
+        params: {'p_id': id},
+      );
+      if (response is! List) {
+        throw const FormatException('Respons detail riwayat tidak valid.');
       }
-
-      return DecisionHistoryModel.fromJson(data).toEntity();
+      if (response.isEmpty) return null;
+      return DecisionHistoryModel.fromJson(
+        Map<String, dynamic>.from(response.first as Map),
+      ).toEntity();
     } on PostgrestException catch (e) {
       throw Exception('Gagal memuat detail riwayat: ${e.message}');
     } on Object catch (e) {

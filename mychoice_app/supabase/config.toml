@@ -1,1 +1,6 @@
 project_id = "mychoice"
+
+# Perhitungan SAW hanya menerima angka dari klien dan tidak menyimpan data.
+# Tanpa JWT supaya guest yang memakai publishable key tetap bisa menghitung.
+[functions.calculate-saw]
+verify_jwt = false

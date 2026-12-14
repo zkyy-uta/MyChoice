@@ -6,6 +6,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/mobile_background.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
+import 'package:mychoice_app/features/what_if_simulation/domain/entities/what_if_simulation_result.dart';
+import 'package:mychoice_app/features/what_if_simulation/domain/repositories/what_if_usage_repository.dart';
 
 class HistoryDecision {
   const HistoryDecision({
@@ -66,6 +68,7 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
   int _selectedRating = 0;
   bool _isSaving = false;
   bool _hasSavedReview = false;
+  List<WhatIfSimulationResult> _whatIfResults = const [];
 
   @override
   void initState() {
@@ -74,6 +77,37 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
     _selectedRating = widget.decision.rating;
     _hasSavedReview =
         widget.decision.rating > 0 || widget.decision.review.trim().isNotEmpty;
+    _loadWhatIfResults();
+  }
+
+  /// Ambil hasil What-If yang tersimpan untuk keputusan ini. Bila server
+  /// belum punya datanya (mis. migration belum dijalankan), bagian ini
+  /// disembunyikan tanpa mengganggu halaman.
+  Future<void> _loadWhatIfResults() async {
+    final historyId = widget.decisionHistoryId ?? widget.decision.id;
+    if (historyId.isEmpty) return;
+    WhatIfUsageRepository? repository;
+    try {
+      repository = context.read<WhatIfUsageRepository>();
+    } on ProviderNotFoundException {
+      return;
+    }
+
+    try {
+      final results = await repository.getResultsForDecision(historyId);
+      if (!mounted || results.isEmpty) return;
+      setState(() => _whatIfResults = results);
+    } catch (_) {
+      // Diamkan: detail history tetap bisa dibuka.
+    }
+  }
+
+  /// Skor What-If disimpan dalam skala 0–100, sedangkan skor history dalam
+  /// skala 0–1. Samakan tampilannya supaya mudah dibandingkan.
+  String _whatIfScore(WhatIfSimulationResult result) {
+    if (result.simulatedRanking.isEmpty) return '-';
+    final score = result.simulatedRanking.first.score;
+    return (score > 1.5 ? score / 100 : score).toStringAsFixed(2);
   }
 
   @override
@@ -181,9 +215,24 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                       const SizedBox(height: AppSpacing.lg),
                       _DetailSection(
                         title: 'Final Score',
-                        child: Text(
-                          'Score: ${widget.decision.score.toStringAsFixed(2)}',
-                          style: AppTypography.small,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _whatIfResults.isEmpty
+                                  ? 'Score: '
+                                        '${widget.decision.score.toStringAsFixed(2)}'
+                                  : 'Original score: '
+                                        '${widget.decision.score.toStringAsFixed(2)}',
+                              style: AppTypography.small,
+                            ),
+                            for (var i = 0; i < _whatIfResults.length; i++)
+                              Text(
+                                'What-If ${i + 1} score: '
+                                '${_whatIfScore(_whatIfResults[i])}',
+                                style: AppTypography.small,
+                              ),
+                          ],
                         ),
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -213,21 +262,64 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                           }).toList(),
                         ),
                       ),
+                      if (_whatIfResults.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.lg),
+                        _DetailSection(
+                          title:
+                              'What-If Simulations (${_whatIfResults.length})',
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < _whatIfResults.length; i++)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _WhatIfSimulationCard(
+                                    index: i + 1,
+                                    simulation: _whatIfResults[i],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.lg),
                       _DetailSection(
                         title: 'Decision Status',
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
-                              Icons.check_circle_rounded,
-                              size: 15,
-                              color: AppColors.primary88,
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 15,
+                                  color: AppColors.primary88,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Text(
+                                  widget.decision.status,
+                                  style: AppTypography.small,
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Text(
-                              widget.decision.status,
-                              style: AppTypography.small,
-                            ),
+                            if (_whatIfResults.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.tune_rounded,
+                                      size: 15,
+                                      color: AppColors.primary88,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Text(
+                                      'What-If simulation used '
+                                      '${_whatIfResults.length}x',
+                                      style: AppTypography.small,
+                                    ),
+                                  ],
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -348,6 +440,98 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Kartu satu hasil What-If: prioritas asli, prioritas yang dicoba user,
+/// dan peringkat baru hasil simulasi.
+class _WhatIfSimulationCard extends StatelessWidget {
+  const _WhatIfSimulationCard({
+    required this.index,
+    required this.simulation,
+  });
+
+  final int index;
+  final WhatIfSimulationResult simulation;
+
+  static String _criterionLabel(String id) {
+    if (id.isEmpty) return id;
+    return id[0].toUpperCase() + id.substring(1);
+  }
+
+  String _weightsText(Map<String, double> weights) {
+    if (weights.isEmpty) return '-';
+    return weights.entries
+        .map(
+          (entry) =>
+              '${_criterionLabel(entry.key)} ${entry.value.toStringAsFixed(0)}%',
+        )
+        .join(' · ');
+  }
+
+  /// Skor What-If tersimpan dalam skala 0–100.
+  String _normalizedScore(double score) {
+    return (score > 1.5 ? score / 100 : score).toStringAsFixed(2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final simulated = simulation.simulatedRanking;
+    final top = simulated.isEmpty ? null : simulated.first;
+    final createdAt = simulation.createdAt;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+        border: Border.all(color: AppColors.primary20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Simulation $index · ${createdAt.day} ${createdAt.month} '
+            '${createdAt.year}',
+            style: AppTypography.smallSemibold.copyWith(
+              color: AppColors.textPurple,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Original: ${_weightsText(simulation.originalWeights)}',
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          Text(
+            'Your What-If: ${_weightsText(simulation.simulatedWeights)}',
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (top != null)
+            Text(
+              'New result: #1 ${top.name} '
+              '(${_normalizedScore(top.score)})',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          for (final entry in simulated.skip(1))
+            Text(
+              '#${entry.rank} ${entry.name} '
+              '(${_normalizedScore(entry.score)})',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textPrimary,
+              ),
+            ),
+        ],
       ),
     );
   }

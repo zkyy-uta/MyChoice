@@ -45,4 +45,8 @@ extension CriterionTypeString on CriterionType {
   String get displayName => this == CriterionType.benefit ? 'Benefit' : 'Cost';
 
   String get shortName => this == CriterionType.benefit ? 'B' : 'C';
+
+  /// Label sederhana untuk pengguna: arah nilai yang memberi skor lebih baik.
+  String get directionLabel =>
+      this == CriterionType.cost ? 'Lower is better' : 'Higher is better';
 }

@@ -5,6 +5,13 @@ Dokumen ini dipakai untuk dua hal:
 1. Mencatat **dari mana** data barang MyChoice diambil (2018–2026, merek terkenal, sesuai 18 subkategori).
 2. Menjelaskan **metode** mengubah harga dalam USD/EUR/GBP/JPY/INR menjadi Rupiah, supaya bisa dipertanggungjawabkan saat ditanya dosen.
 
+> **Pembagian sumber:** dataset publik dipakai untuk nama model, merek, tahun
+> rilis, dan spesifikasi. Harga resmi yang tampil di aplikasi diambil dari
+> official store lewat mekanisme di
+> [`SUMBER_DATA_DAN_HARGA_REAL_TIME.md`](SUMBER_DATA_DAN_HARGA_REAL_TIME.md);
+> harga dari dataset hanya berfungsi sebagai harga awal/pembanding dan diberi
+> label belum terverifikasi sampai disinkronkan.
+
 ---
 
 ## 0. Ringkasan 1 Menit (kalau hanya dapat waktu sebentar)

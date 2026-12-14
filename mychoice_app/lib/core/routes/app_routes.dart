@@ -76,6 +76,9 @@ Map<String, WidgetBuilder> buildAppRoutes() {
           initialPriorities: (args['priorities'] as Map?)?.map(
             (k, v) => MapEntry(k as String, (v as num).toDouble()),
           ),
+          initialCriteria: (args['criteria'] as Map?)?.map(
+            (k, v) => MapEntry(k as String, v == true),
+          ),
         );
       }
       final user = context.read<AuthProvider>().user;

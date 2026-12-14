@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../../domain/entities/criterion.dart';
 import '../../domain/repositories/criteria_repository.dart';
+import '../../domain/services/criterion_classifier.dart';
 import '../../../../core/errors/app_exception.dart';
 
 /// Manages criteria selection state and operations
@@ -67,8 +68,9 @@ class CriteriaProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Add a custom criterion
-  void addCustomCriterion(String name, CriterionType type) {
+  /// Add a custom criterion. The app chooses cost or benefit from the name;
+  /// the user never has to understand those terms.
+  void addCustomCriterion(String name, {CriterionType? type}) {
     // Check plan limits
     if (_currentPlanTier != null) {
       final isValid = _checkPlanLimit(_selectedCriteria.length + 1);
@@ -87,7 +89,7 @@ class CriteriaProvider extends ChangeNotifier {
     final customCriterion = Criterion(
       id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
       name: name,
-      type: type,
+      type: type ?? CriterionClassifier.typeFor(name),
       source: 'custom',
     );
 

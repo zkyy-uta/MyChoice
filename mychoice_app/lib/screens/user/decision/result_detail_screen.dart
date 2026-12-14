@@ -116,7 +116,7 @@ class ResultDetailScreen extends StatelessWidget {
                     const SizedBox(height: AppSpacing.md),
                     _buildFormulaStep(
                       '1. Normalize',
-                      'Each criterion value is normalized to 0-1 range:\n• Benefit: value / MAX value\n• Cost: MIN value / value',
+                      'Each criterion value is normalized to 0-1 range:\n• Higher is better: value / MAX value\n• Lower is better: MIN value / value',
                     ),
                     const SizedBox(height: AppSpacing.md),
                     _buildFormulaStep(
