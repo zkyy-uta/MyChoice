@@ -93,6 +93,28 @@ Bila sebuah kriteria tidak punya angka untuk semua opsi:
 Contoh: Processor dipilih dengan bobot 20, tetapi tidak punya angka. Bobot
 lima kriteria lain dibagi ulang dari total 80 menjadi total 100.
 
+Kriteria yang hanya berisi label juga tidak dihitung. Tidak ada arah
+“lebih baik” untuk label seperti itu. Aturannya ada di
+`CriterionAnalysisPolicy` (`lib/features/decision_engine/domain/services/`):
+
+| Kriteria | Alasan tidak dihitung |
+|---|---|
+| Level (Beginner, Advanced) | Menandakan tingkat kesulitan, bukan mutu. |
+| Type, Material, Color, Style, Fit, Size, Origin, Location | Pilihan selera, bukan nilai yang bisa diperingkat. |
+| Language, Format, Certificate, Featured program | Deskripsi saja. |
+| Learning track, Instruction set, Socket, Panel type | Kompatibilitas, bukan mutu. |
+| Ranking | Skala di katalog campur (“#1 Indonesia”, “Top 10 Indonesia”). |
+
+Kriteria seperti itu tidak muncul di daftar kriteria layar Create Decision,
+jadi bobotnya tidak mengganggu hitungan.
+
+Kriteria yang punya arah tetapi tidak punya angka di `catalog_options` juga
+tidak muncul. Contoh: `Screen size` di Monitor, karena baris Monitor tidak
+punya nilai `size`. Pengecekannya memakai `SawInputBuilder.parseCriterionValue`
+untuk setiap opsi subkategori. Bila satu opsi saja punya angka, kriteria tetap
+ditampilkan. Saat dihitung, kriteria yang angkanya tidak lengkap untuk opsi
+terpilih tetap dikeluarkan dan diberi keterangan **Not scored** (lihat 2.3).
+
 ### 2.4 Backend dan fallback lokal
 
 - Hitungan lokal dilakukan lebih dulu dengan `SAWCalculator`.

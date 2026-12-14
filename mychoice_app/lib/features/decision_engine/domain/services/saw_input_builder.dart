@@ -2,6 +2,7 @@ import 'package:mychoice_app/features/alternative_management/domain/entities/alt
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_classifier.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_matrix.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/criterion_analysis_policy.dart';
 
 /// Input SAW yang sudah divalidasi: hanya kriteria yang punya nilai angka
 /// untuk SEMUA alternatif. Bobot sudah dinormalisasi ke total 100.
@@ -32,26 +33,16 @@ class SawInput {
 class SawInputBuilder {
   SawInputBuilder._();
 
-  /// Kriteria yang isinya teks dan tidak bisa diubah menjadi angka tanpa
+  /// Kriteria yang isinya teks murni dan tidak bisa diubah menjadi angka tanpa
   /// mengarang. Nilainya selalu dianggap tidak tersedia.
-  static const _textOnlyCriteria = {
-    'processor',
-    'prosesor',
-    'gpu',
-    'panel',
-    'material',
-    'style',
-    'comfort',
-    'comfort ride',
-    'instructor experience',
-    'curriculum quality',
-    'industry recognition',
-    'job placement',
-    'job placement rate',
-    'campus safety',
-    'student satisfaction',
-    'validity',
-  };
+  ///
+  /// Daftar ini sengaja pendek. Kriteria seperti Style, Material, Comfort,
+  /// Campus Safety, Student Satisfaction, Job Placement Rate, Instructor
+  /// Experience, dan Curriculum Quality di katalog Education/Fashion berisi
+  /// angka skala 1-5 atau persen, jadi harus ikut dihitung. Bila isinya benar
+  /// benar teks, [_parseValue] mengembalikan null dan kriteria itu tetap
+  /// dikeluarkan dari perhitungan.
+  static const _textOnlyCriteria = {'processor', 'prosesor', 'gpu', 'panel'};
 
   static SawInput? build({
     required List<String> optionNames,
@@ -87,24 +78,20 @@ class SawInputBuilder {
       final id = criterionId(criterionName);
       if (id.isEmpty) continue;
 
-      final parsed = <String, double>{};
-      var complete = true;
-      for (final option in optionNames) {
-        final raw = _findSpec(specsByOption[option], criterionName);
-        double? value = _parseValue(criterionName, raw);
-        final normalizedName = criterionName.trim().toLowerCase();
-        if (value == null &&
-            (normalizedName == 'price' || normalizedName == 'harga')) {
-          value = catalogPrices[option];
-        }
-        if (value == null || value <= 0) {
-          complete = false;
-          break;
-        }
-        parsed[option] = value;
+      // Label deskriptif (Level, Type, Material, ...) tidak punya arah
+      // lebih baik/lebih buruk, jadi tidak dihitung dan tidak diberi bobot.
+      if (!CriterionAnalysisPolicy.canAnalyze(name: criterionName)) {
+        excluded.add(criterionName);
+        continue;
       }
 
-      if (!complete || parsed.isEmpty) {
+      final parsed = parseCriterionValues(
+        criterion: criterionName,
+        optionNames: optionNames,
+        specsByOption: specsByOption,
+        catalogPrices: catalogPrices,
+      );
+      if (parsed == null || parsed.isEmpty) {
         excluded.add(criterionName);
         continue;
       }
@@ -144,6 +131,46 @@ class SawInputBuilder {
       weights: weights,
       excludedCriteria: excluded,
     );
+  }
+
+  /// Nilai angka [criterion] untuk setiap opsi, atau `null` bila satu opsi pun
+  /// tidak punya angka. Dipakai juga oleh layar Create Decision untuk
+  /// menyembunyikan kriteria yang tidak akan masuk hitungan SAW.
+  static Map<String, double>? parseCriterionValues({
+    required String criterion,
+    required List<String> optionNames,
+    required Map<String, Map<String, String>> specsByOption,
+    required Map<String, double> catalogPrices,
+  }) {
+    final parsed = <String, double>{};
+    for (final option in optionNames) {
+      final value = parseCriterionValue(
+        criterion: criterion,
+        specs: specsByOption[option],
+        catalogPrice: catalogPrices[option],
+      );
+      if (value == null) return null;
+      parsed[option] = value;
+    }
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  /// Nilai angka [criterion] untuk satu opsi, atau `null` bila teksnya tidak
+  /// mengandung angka yang bisa dipakai.
+  static double? parseCriterionValue({
+    required String criterion,
+    Map<String, String>? specs,
+    double? catalogPrice,
+  }) {
+    final raw = _findSpec(specs, criterion);
+    final value = _parseValue(criterion, raw);
+    if (value != null && value > 0) return value;
+    final normalizedName = criterion.trim().toLowerCase();
+    if (normalizedName == 'price' || normalizedName == 'harga') {
+      final price = catalogPrice;
+      if (price != null && price > 0) return price;
+    }
+    return null;
   }
 
   static bool isCostCriterion(String name) =>
@@ -226,6 +253,55 @@ class SawInputBuilder {
       return double.tryParse(digits);
     }
 
+    // Nilai uang pada kriteria selain Price, mis. "Exam fee: Rp 2.640.000"
+    // atau "Tuition fee: $35,000". Titik dan koma di sini adalah pemisah
+    // ribuan, bukan desimal, jadi semua angka digabung.
+    // Rentang seperti "Rp 0 - 10.000.000/semester" dihitung dengan batas
+    // atasnya, supaya biaya tertinggi tetap terlihat saat dibandingkan.
+    final hasMoney = RegExp(
+      r'(?:rp|idr|usd|sgd|myr|eur|us\$|\$)\s*[\d]',
+      caseSensitive: false,
+    ).hasMatch(text);
+    if (hasMoney) {
+      // "Rp 15,000,000 - 22,000,000/semester": angka kedua tidak memakai
+      // awalan Rp, jadi semua angka di teks dibaca dan yang terbesar dipakai
+      // sebagai batas atas biaya.
+      double? highestAmount;
+      for (final match in RegExp(r'\d[\d.,]*').allMatches(text)) {
+        final digits = match.group(0)!.replaceAll(RegExp(r'[^0-9]'), '');
+        final amount = double.tryParse(digits);
+        if (amount == null || amount <= 0) continue;
+        if (highestAmount == null || amount > highestAmount) {
+          highestAmount = amount;
+        }
+      }
+      if (highestAmount != null) return highestAmount;
+    }
+
+    // Masa berlaku sertifikat: "Lifetime" lebih lama dari masa berlaku
+    // berapa pun; tahun diubah ke bulan supaya satuannya sama.
+    if (name.contains('validity') || name.contains('valid')) {
+      if (text.contains('lifetime') ||
+          text.contains('unlimited') ||
+          text.contains('no expiry') ||
+          text.contains('seumur')) {
+        return 9999;
+      }
+      final years = RegExp(
+        r'(\d+(?:[.,]\d+)?)\s*(?:year|yr|tahun)',
+      ).firstMatch(text);
+      if (years != null) {
+        return double.parse(years.group(1)!.replaceAll(',', '.')) * 12;
+      }
+      final months = RegExp(
+        r'(\d+(?:[.,]\d+)?)\s*(?:month|bulan|mo\b)',
+      ).firstMatch(text);
+      if (months != null) {
+        return double.parse(months.group(1)!.replaceAll(',', '.'));
+      }
+      return null;
+    }
+
     if (name == 'resolution' || text.contains(RegExp(r'\d+\s*[x×]\s*\d+'))) {
       final match = RegExp(r'(\d{3,4})\s*[x×]\s*(\d{3,4})').firstMatch(text);
       if (match != null) {
@@ -252,6 +328,14 @@ class SawInputBuilder {
     if (name == 'battery' || name == 'baterai') {
       // Wh lebih stabil daripada durasi jam; mAh tetap dipakai bila ada.
       return value;
+    }
+    final isDuration =
+        name.contains('duration') || name.contains('durasi');
+    if (isDuration &&
+        (text.contains('hour') || text.contains('jam')) &&
+        !text.contains('min')) {
+      // "2 hours exam" → 120 menit, sama dengan "120 minutes exam".
+      return value * 60;
     }
     return value;
   }

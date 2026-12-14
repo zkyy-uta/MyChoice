@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../domain/entities/katalog_criterion.dart';
 import '../../domain/entities/katalog_item.dart';
 import '../../domain/repositories/katalog_repository.dart';
 
@@ -71,6 +72,32 @@ class SupabaseKatalogRepository implements KatalogRepository {
   @override
   Future<List<KatalogItem>> getBySubKategori(String namaSubKategori) async {
     return getKatalog(subKategori: namaSubKategori);
+  }
+
+  @override
+  Future<List<KatalogCriterion>> getCriteria(String namaSubKategori) async {
+    try {
+      final rows = await _client
+          .from('criteria')
+          .select(
+            'nama_kriteria,atribut_key,jenis_kriteria,subcategories!inner(nama_sub_kategori)',
+          )
+          .eq('subcategories.nama_sub_kategori', namaSubKategori)
+          .order('nama_kriteria');
+      return (rows as List<dynamic>).map((row) {
+        final item = Map<String, dynamic>.from(row as Map);
+        final key = item['atribut_key'] as String?;
+        return KatalogCriterion(
+          name: item['nama_kriteria'] as String,
+          attributeKey: key == null || key.trim().isEmpty ? null : key.trim(),
+          isCost: item['jenis_kriteria'] == 'cost',
+        );
+      }).toList();
+    } on PostgrestException catch (e) {
+      throw Exception('Gagal memuat kriteria: ${e.message}');
+    } catch (e) {
+      throw Exception('Gagal memuat kriteria: $e');
+    }
   }
 
   @override

@@ -218,7 +218,8 @@ class DecisionNarrative {
       keyInsight: keyInsight,
       excludedNote: excludedCriteria.isEmpty
           ? null
-          : 'Not scored (no numeric data): ${excludedCriteria.join(', ')}.',
+          : 'Not scored (no comparable number): '
+                '${excludedCriteria.join(', ')}.',
     );
   }
 }
