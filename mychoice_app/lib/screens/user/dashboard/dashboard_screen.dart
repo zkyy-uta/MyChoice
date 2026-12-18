@@ -7,6 +7,8 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/bottom_navigation.dart';
 import '../../../features/dashboard/presentation/providers/dashboard_provider.dart';
+import '../../../features/guided_tour/guided_tour_controller.dart';
+import '../../../features/guided_tour/guided_tour_target.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -22,6 +24,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<DashboardProvider>().load();
+      try {
+        final userId = context.read<AuthProvider>().user?.id;
+        context.read<GuidedTourController>().maybeStart(userId);
+      } catch (_) {
+        // Guided tour is optional in isolated screens and tests.
+      }
     });
   }
 
@@ -30,6 +38,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _createNewDecision() async {
+    try {
+      context.read<GuidedTourController>().onAction(
+        GuidedTourController.actionOpenCreate,
+      );
+    } catch (_) {
+      // Guided tour is optional in isolated screens and tests.
+    }
     await Navigator.of(context).pushNamed('/create-decision');
     if (!mounted) return;
     _refreshDashboard();
@@ -203,18 +218,47 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.screenHorizontal,
                   ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 60,
-                    child: ElevatedButton.icon(
-                      onPressed: _createNewDecision,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryDark,
+                  child: GuidedTourTarget(
+                    id: GuidedTourKeys.dashboardCreateButton,
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 60,
+                      child: ElevatedButton.icon(
+                        onPressed: _createNewDecision,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryDark,
+                        ),
+                        icon: const Icon(Icons.add, color: Colors.white),
+                        label: Text(
+                          'Create New Decision',
+                          style: AppTypography.buttonLarge,
+                        ),
                       ),
-                      icon: const Icon(Icons.add, color: Colors.white),
-                      label: Text(
-                        'Create New Decision',
-                        style: AppTypography.buttonLarge,
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: AppSpacing.xs),
+                Center(
+                  child: TextButton.icon(
+                    key: const Key('restart-guided-tour'),
+                    onPressed: () {
+                      try {
+                        final userId = context.read<AuthProvider>().user?.id;
+                        context.read<GuidedTourController>().restart(userId);
+                      } catch (_) {
+                        // Guided tour is optional in isolated screens and tests.
+                      }
+                    },
+                    icon: const Icon(
+                      Icons.explore_rounded,
+                      size: 18,
+                      color: AppColors.primaryDark,
+                    ),
+                    label: Text(
+                      'Restart Tutorial',
+                      style: AppTypography.smallSemibold.copyWith(
+                        color: AppColors.primaryDark,
                       ),
                     ),
                   ),

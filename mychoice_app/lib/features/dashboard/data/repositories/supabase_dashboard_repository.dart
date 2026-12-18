@@ -17,7 +17,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
   String get _currentUserId {
     final user = _client.auth.currentUser;
     if (user == null) {
-      throw AuthenticationError(message: 'User belum login.');
+      throw AuthenticationError(message: 'User is not logged in.');
     }
     return user.id;
   }
@@ -50,7 +50,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
           .map((row) => DecisionDraft.fromMap(Map<String, dynamic>.from(row)))
           .toList();
     } on PostgrestException catch (error) {
-      throw Exception('Gagal memuat draft keputusan: ${error.message}');
+      throw Exception('Failed to load decision draft: ${error.message}');
     }
   }
 
@@ -59,7 +59,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
     try {
       final response = await _client.rpc('get_user_decision_histories');
       if (response is! List) {
-        throw const FormatException('Respons riwayat keputusan tidak valid.');
+        throw const FormatException('Invalid decision history response.');
       }
       final histories = response
           .map(
@@ -73,7 +73,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
         totalCount: histories.length,
       );
     } on PostgrestException catch (error) {
-      throw Exception('Gagal memuat riwayat keputusan: ${error.message}');
+      throw Exception('Failed to load decision history: ${error.message}');
     }
   }
 
@@ -93,6 +93,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
 
   @override
   Future<void> saveDraft({
+    String? draftId,
     required String category,
     String? subcategory,
     required String title,
@@ -104,23 +105,38 @@ class SupabaseDashboardRepository implements DashboardRepository {
   }) async {
     final userId = _currentUserId;
     final now = DateTime.now().toIso8601String();
+    final payload = {
+      'user_id': userId,
+      'draft_key': _draftKey(category, subcategory),
+      'category': category,
+      'subcategory': subcategory,
+      'title': title,
+      'options': options,
+      'criteria': criteria,
+      'priorities': priorities,
+      'progress': progress.clamp(0.0, 1.0),
+      'step_name': stepName,
+      'updated_at': now,
+    };
 
     try {
-      await _client.from('decision_drafts').upsert({
-        'user_id': userId,
-        'draft_key': _draftKey(category, subcategory),
-        'category': category,
-        'subcategory': subcategory,
-        'title': title,
-        'options': options,
-        'criteria': criteria,
-        'priorities': priorities,
-        'progress': progress.clamp(0.0, 1.0),
-        'step_name': stepName,
-        'updated_at': now,
-      }, onConflict: 'user_id,draft_key');
+      // Saat melanjutkan draft, perbarui baris yang sama agar ID draft tidak
+      // berubah dan tidak ada draft ganda.
+      if (draftId != null && draftId.isNotEmpty) {
+        final updated = await _client
+            .from('decision_drafts')
+            .update(payload)
+            .eq('id', draftId)
+            .eq('user_id', userId)
+            .select('id');
+        if (updated.isNotEmpty) return;
+      }
+      await _client.from('decision_drafts').upsert(
+        payload,
+        onConflict: 'user_id,draft_key',
+      );
     } on PostgrestException catch (error) {
-      throw Exception('Gagal menyimpan draft keputusan: ${error.message}');
+      throw Exception('Failed to save decision draft: ${error.message}');
     }
   }
 
@@ -134,7 +150,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
           .eq('id', id)
           .eq('user_id', userId);
     } on PostgrestException catch (error) {
-      throw Exception('Gagal menghapus draft keputusan: ${error.message}');
+      throw Exception('Failed to delete decision draft: ${error.message}');
     }
   }
 

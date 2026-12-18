@@ -23,6 +23,7 @@ class MockDecisionHistoryRepository implements DecisionHistoryRepository {
     String? finalOption,
     DateTime? decisionDate,
     Map<String, dynamic>? priorities,
+    Map<String, dynamic>? resultPayload,
   }) async {
     if (shouldFail) throw Exception(failureMessage ?? 'create failed');
     final now = DateTime.now();

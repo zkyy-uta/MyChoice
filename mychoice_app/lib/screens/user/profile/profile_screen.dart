@@ -7,6 +7,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/bottom_navigation.dart';
 import '../../../core/widgets/mobile_background.dart';
+import '../../../features/guided_tour/guided_tour_controller.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -133,6 +134,22 @@ class ProfileScreen extends StatelessWidget {
             _ProfileSection(
               title: 'PREFERENCES',
               children: [
+                _ProfileOption(
+                  icon: Icons.explore_outlined,
+                  title: 'Restart Tutorial',
+                  onTap: () {
+                    try {
+                      final userId = context.read<AuthProvider>().user?.id;
+                      context.read<GuidedTourController>().restart(userId);
+                    } catch (_) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Tutorial is not available right now.'),
+                        ),
+                      );
+                    }
+                  },
+                ),
                 _ProfileOption(
                   icon: Icons.notifications_outlined,
                   title: 'Notification',

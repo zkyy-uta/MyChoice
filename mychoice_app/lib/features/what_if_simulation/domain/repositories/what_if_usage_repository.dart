@@ -1,5 +1,6 @@
 import '../entities/what_if_quota.dart';
 import '../entities/what_if_simulation_result.dart';
+import '../entities/what_if_usage_summary.dart';
 
 /// Mengatur kuota What-If Simulation per keputusan (Basic 1x, Premium 3x)
 /// dan menyimpan hasil simulasi untuk detail riwayat keputusan.
@@ -29,4 +30,7 @@ abstract class WhatIfUsageRepository {
   Future<List<WhatIfSimulationResult>> getResultsForDecision(
     String decisionHistoryId,
   );
+
+  /// Ringkasan penggunaan What-If milik user yang sedang login.
+  Future<WhatIfUsageSummary> getUsageSummary();
 }

@@ -435,7 +435,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           child: Column(
                             children: [
                               Text(
-                                'Gagal memuat riwayat',
+                                'Failed to load history',
                                 style: AppTypography.body,
                               ),
                               const SizedBox(height: 8),
@@ -444,7 +444,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                   setState(() {});
                                   provider.loadHistories();
                                 },
-                                child: const Text('Coba lagi'),
+                                child: const Text('Try again'),
                               ),
                             ],
                           ),

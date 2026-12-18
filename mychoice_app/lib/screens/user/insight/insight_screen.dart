@@ -3,7 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/entities/user_plan.dart';
+import '../../../features/auth/presentation/providers/auth_provider.dart';
+import '../../../features/decision_history/domain/services/decision_insight_service.dart';
 import '../../../features/decision_history/presentation/providers/decision_history_provider.dart';
+import '../../../features/what_if_simulation/domain/entities/what_if_usage_summary.dart';
+import '../../../features/what_if_simulation/domain/repositories/what_if_usage_repository.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
@@ -18,12 +23,44 @@ class InsightScreen extends StatefulWidget {
 }
 
 class _InsightScreenState extends State<InsightScreen> {
+  WhatIfUsageSummary _whatIfSummary = const WhatIfUsageSummary.empty();
+  bool _whatIfLoading = false;
+  String? _whatIfError;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<DecisionHistoryProvider>().loadHistories();
+      if (!mounted) return;
+      context.read<DecisionHistoryProvider>().loadHistories();
+      _loadWhatIfUsage();
     });
+  }
+
+  Future<void> _loadWhatIfUsage() async {
+    WhatIfUsageRepository? repository;
+    try {
+      repository = context.read<WhatIfUsageRepository>();
+    } catch (_) {
+      repository = null;
+    }
+    if (repository == null) return;
+    if (mounted) {
+      setState(() {
+        _whatIfLoading = true;
+        _whatIfError = null;
+      });
+    }
+    try {
+      final summary = await repository.getUsageSummary();
+      if (!mounted) return;
+      setState(() => _whatIfSummary = summary);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _whatIfError = 'Could not load What-If usage.');
+    } finally {
+      if (mounted) setState(() => _whatIfLoading = false);
+    }
   }
 
   void _onNavigation(BuildContext context, int index) {
@@ -46,6 +83,20 @@ class _InsightScreenState extends State<InsightScreen> {
     final historyProvider = context.watch<DecisionHistoryProvider>();
     final decisions = historyProvider.histories;
     final decisionCount = decisions.length;
+
+    // Premium Decision Insight is available for Premium and Admin users.
+    // When no AuthProvider is available (for example in isolated tests), the
+    // premium section stays locked instead of throwing.
+    var isPremium = false;
+    final auth = Provider.of<AuthProvider?>(context);
+    final user = auth?.user;
+    if (user != null) {
+      isPremium =
+          user.plan.tier == UserPlanTier.premium ||
+          user.plan.tier == UserPlanTier.admin ||
+          user.isAdmin;
+    }
+    final premiumInsight = DecisionInsightService.analyze(decisions);
     final averageScore = decisionCount == 0
         ? 0.0
         : decisions.fold<double>(0, (total, item) => total + item.score) /
@@ -192,9 +243,25 @@ class _InsightScreenState extends State<InsightScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    _WhatIfCard(decisionCount: decisionCount),
+                    _WhatIfCard(
+                      summary: _whatIfSummary,
+                      isLoading: _whatIfLoading,
+                      error: _whatIfError,
+                      onRetry: _loadWhatIfUsage,
+                    ),
                     const SizedBox(height: 14),
                     _DecisionPatternCard(commonPriorities: commonPriorityNames),
+                    const SizedBox(height: 14),
+                    _PremiumInsightHeader(isPremium: isPremium),
+                    const SizedBox(height: 10),
+                    if (isPremium) ...[
+                      _ConfidenceCard(insight: premiumInsight),
+                      const SizedBox(height: 14),
+                      _DecisionPatternsCard(patterns: premiumInsight.patterns),
+                      const SizedBox(height: 14),
+                      _LifecycleCard(lifecycle: premiumInsight.lifecycle),
+                    ] else
+                      const _PremiumLockedCard(),
                     const SizedBox(height: 14),
                     _SectionCard(
                       title: 'Decision Categories',
@@ -604,47 +671,155 @@ class _PriorityRow extends StatelessWidget {
 }
 
 class _WhatIfCard extends StatelessWidget {
-  const _WhatIfCard({required this.decisionCount});
+  const _WhatIfCard({
+    required this.summary,
+    required this.isLoading,
+    required this.error,
+    required this.onRetry,
+  });
 
-  final int decisionCount;
+  final WhatIfUsageSummary summary;
+  final bool isLoading;
+  final String? error;
+  final VoidCallback onRetry;
+
+  String _formatDate(DateTime value) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${value.day} ${months[value.month - 1]} ${value.year}';
+  }
 
   @override
-  Widget build(BuildContext context) => _SectionCard(
-    title: 'What-If Usage',
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(
-          Icons.auto_awesome_outlined,
-          size: 17,
-          color: AppColors.primary88,
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
+  Widget build(BuildContext context) {
+    final Widget content;
+    if (isLoading) {
+      content = Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            'Loading What-If usage...',
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      );
+    } else if (error != null) {
+      content = Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 17,
+            color: AppColors.error80,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              error!,
+              style: AppTypography.small.copyWith(color: AppColors.error80),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      );
+    } else if (summary.totalRuns == 0) {
+      content = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.auto_awesome_outlined,
+            size: 17,
+            color: AppColors.primary88,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No What-If usage yet',
+                  style: AppTypography.smallSemibold.copyWith(
+                    color: AppColors.textPurple,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Run a What-If simulation from a decision result. Your '
+                  'usage will appear here automatically.',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      final runLabel = summary.totalRuns == 1 ? 'simulation' : 'simulations';
+      final decisionLabel = summary.decisionCount == 1
+          ? 'decision'
+          : 'decisions';
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Not tracked yet',
-                style: AppTypography.smallSemibold.copyWith(
-                  color: AppColors.textPurple,
-                ),
+              const Icon(
+                Icons.auto_awesome_outlined,
+                size: 17,
+                color: AppColors.primary88,
               ),
-              const SizedBox(height: 2),
-              Text(
-                'Usage tracking is not available for these '
-                '$decisionCount decision records.',
-                style: AppTypography.small.copyWith(
-                  color: AppColors.textSecondary,
-                  fontSize: 10,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${summary.totalRuns} What-If $runLabel used',
+                      style: AppTypography.smallSemibold.copyWith(
+                        color: AppColors.textPurple,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Across ${summary.decisionCount} $decisionLabel.'
+                      '${summary.latestAt == null ? '' : ' Last used ${_formatDate(summary.latestAt!)}.'}',
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      );
+    }
+
+    return _SectionCard(title: 'What-If Usage', child: content);
+  }
 }
 
 class _DecisionPatternCard extends StatelessWidget {
@@ -676,6 +851,576 @@ class _DecisionPatternCard extends StatelessWidget {
                 color: AppColors.textPurple,
                 fontSize: 11,
                 height: 1.45,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Premium Decision Insight widgets
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PremiumInsightHeader extends StatelessWidget {
+  const _PremiumInsightHeader({required this.isPremium});
+
+  final bool isPremium;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Icon(
+          Icons.workspace_premium_rounded,
+          size: 20,
+          color: AppColors.primaryDark,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'Premium Decision Insight',
+            style: AppTypography.sectionInnerTitle.copyWith(
+              color: AppColors.textPurple,
+            ),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: isPremium ? AppColors.primary88 : AppColors.grey200,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            isPremium ? 'PREMIUM' : 'LOCKED',
+            style: AppTypography.extraSmallSemibold.copyWith(
+              color: isPremium ? AppColors.textWhite : AppColors.grey700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ConfidenceCard extends StatelessWidget {
+  const _ConfidenceCard({required this.insight});
+
+  final DecisionInsightSummary insight;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionCard(
+      title: 'Decision Confidence',
+      subtitle: insight.confidenceLabel,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${insight.confidenceScore.round()}%',
+                style: AppTypography.screenTitle.copyWith(
+                  color: AppColors.textPurple,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    insight.confidenceLabel,
+                    style: AppTypography.smallSemibold.copyWith(
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: (insight.confidenceScore / 100).clamp(0, 1),
+              minHeight: 8,
+              backgroundColor: AppColors.primary20,
+              color: AppColors.primary88,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            insight.confidenceExplanation,
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _ConfidenceMetric(
+            label: 'Result strength',
+            value: insight.outcomeStrength,
+          ),
+          _ConfidenceMetric(
+            label: 'Satisfaction from ratings',
+            value: insight.satisfaction,
+          ),
+          _ConfidenceMetric(
+            label: 'Reflection rate',
+            value: insight.reflectionRate,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConfidenceMetric extends StatelessWidget {
+  const _ConfidenceMetric({required this.label, required this.value});
+
+  final String label;
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: AppTypography.small.copyWith(
+                color: AppColors.textPurple,
+                fontSize: 11,
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 78,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: (value / 100).clamp(0, 1),
+                minHeight: 5,
+                backgroundColor: AppColors.primary20,
+                color: AppColors.primary88,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 34,
+            child: Text(
+              '${value.round()}%',
+              textAlign: TextAlign.end,
+              style: AppTypography.extraSmallSemibold.copyWith(
+                color: AppColors.textPurple,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DecisionPatternsCard extends StatelessWidget {
+  const _DecisionPatternsCard({required this.patterns});
+
+  final List<DecisionPatternInsight> patterns;
+
+  IconData _iconFor(DecisionPatternKind kind) {
+    switch (kind) {
+      case DecisionPatternKind.priority:
+        return Icons.star_outline_rounded;
+      case DecisionPatternKind.focus:
+        return Icons.center_focus_strong_outlined;
+      case DecisionPatternKind.category:
+        return Icons.category_outlined;
+      case DecisionPatternKind.reflection:
+        return Icons.rate_review_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionCard(
+      title: 'Decision-Making Patterns',
+      subtitle: 'How you evaluate alternatives',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var index = 0; index < patterns.length; index++)
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: index == patterns.length - 1 ? 0 : 12,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: const BoxDecoration(
+                      color: AppColors.primary20,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _iconFor(patterns[index].kind),
+                      size: 16,
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          patterns[index].title,
+                          style: AppTypography.smallSemibold.copyWith(
+                            color: AppColors.textPurple,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          patterns[index].description,
+                          style: AppTypography.small.copyWith(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LifecycleCard extends StatelessWidget {
+  const _LifecycleCard({required this.lifecycle});
+
+  final DecisionLifecycle lifecycle;
+
+  static String _date(DateTime? value) {
+    if (value == null) return '-';
+    return '${value.day}/${value.month}/${value.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = lifecycle.total;
+    final items = lifecycle.items.take(5).toList();
+    return _SectionCard(
+      title: 'Decision Lifecycle',
+      subtitle: 'From creation and evaluation to review',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _LifecycleStageCount(
+                  label: 'Created',
+                  count: lifecycle.createdCount,
+                  total: total,
+                  icon: Icons.add_circle_outline_rounded,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _LifecycleStageCount(
+                  label: 'Evaluated',
+                  count: lifecycle.evaluatedCount,
+                  total: total,
+                  icon: Icons.calculate_outlined,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _LifecycleStageCount(
+                  label: 'Reviewed',
+                  count: lifecycle.reviewedCount,
+                  total: total,
+                  icon: Icons.rate_review_outlined,
+                ),
+              ),
+            ],
+          ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Recent decisions',
+              style: AppTypography.extraSmallSemibold.copyWith(
+                color: AppColors.textPurple,
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceLight,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.smallSemibold.copyWith(
+                                color: AppColors.textPurple,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          _LifecycleStageChip(stage: item.stage),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${item.category} · '
+                        'Created ${_date(item.createdAt)} · '
+                        'Evaluated ${_date(item.evaluatedAt)}',
+                        style: AppTypography.small.copyWith(
+                          color: AppColors.textSecondary,
+                          fontSize: 10,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            item.hasReview
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked,
+                            size: 13,
+                            color: item.hasReview
+                                ? AppColors.success80
+                                : AppColors.grey500,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              item.hasReview
+                                  ? 'Reviewed ${_date(item.reviewedAt)}'
+                                        '${item.rating > 0 ? ' · ${item.rating}/5 stars' : ''}'
+                                  : 'Not reviewed yet',
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LifecycleStageCount extends StatelessWidget {
+  const _LifecycleStageCount({
+    required this.label,
+    required this.count,
+    required this.total,
+    required this.icon,
+  });
+
+  final String label;
+  final int count;
+  final int total;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = total == 0 ? 0.0 : count / total;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppColors.primary20,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 13, color: AppColors.primaryDark),
+              const SizedBox(width: 3),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.extraSmallSemibold.copyWith(
+                    color: AppColors.textPurple,
+                    fontSize: 9,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$count',
+            style: AppTypography.smallSemibold.copyWith(
+              color: AppColors.textPurple,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: LinearProgressIndicator(
+              value: ratio.clamp(0, 1),
+              minHeight: 4,
+              backgroundColor: Colors.white,
+              color: AppColors.primary88,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LifecycleStageChip extends StatelessWidget {
+  const _LifecycleStageChip({required this.stage});
+
+  final DecisionLifecycleStage stage;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = switch (stage) {
+      DecisionLifecycleStage.created => 'Created',
+      DecisionLifecycleStage.evaluated => 'Evaluated',
+      DecisionLifecycleStage.reviewed => 'Reviewed',
+    };
+    final color = switch (stage) {
+      DecisionLifecycleStage.created => AppColors.grey600,
+      DecisionLifecycleStage.evaluated => AppColors.primaryDark,
+      DecisionLifecycleStage.reviewed => AppColors.success80,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: AppTypography.extraSmallSemibold.copyWith(
+          color: color,
+          fontSize: 9,
+        ),
+      ),
+    );
+  }
+}
+
+class _PremiumLockedCard extends StatelessWidget {
+  const _PremiumLockedCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return _SectionCard(
+      title: 'Unlock Premium Decision Insight',
+      subtitle: 'Advanced insight for Premium members',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _PremiumBullet(
+            icon: Icons.track_changes_rounded,
+            text: 'Decision Confidence - see how sure you are about your '
+                'choices.',
+          ),
+          const _PremiumBullet(
+            icon: Icons.insights_rounded,
+            text: 'Decision-Making Patterns - learn how you weigh '
+                'alternatives.',
+          ),
+          const _PremiumBullet(
+            icon: Icons.timeline_rounded,
+            text: 'Decision Lifecycle - follow each decision from creation '
+                'to review.',
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton.icon(
+              onPressed: () => Navigator.of(
+                context,
+              ).pushNamed('/profile/premium-plan'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryDark,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.buttonRadius),
+                ),
+              ),
+              icon: const Icon(Icons.workspace_premium_rounded, size: 18),
+              label: Text(
+                'Upgrade to Premium',
+                style: AppTypography.buttonMedium,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PremiumBullet extends StatelessWidget {
+  const _PremiumBullet({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: AppColors.primary88),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: AppTypography.small.copyWith(
+                color: AppColors.textPurple,
+                fontSize: 11,
+                height: 1.4,
               ),
             ),
           ),

@@ -101,6 +101,9 @@ class _ContinueDecisionScreenState extends State<ContinueDecisionScreen> {
     await Navigator.of(context).pushNamed(
       '/create-decision',
       arguments: {
+        'draftId': decision.id,
+        'title': decision.title,
+        'stepName': decision.stepName,
         'category': decision.category,
         'subcategory': decision.subcategory,
         'options': decision.options,

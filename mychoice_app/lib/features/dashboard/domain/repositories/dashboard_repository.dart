@@ -8,6 +8,7 @@ abstract class DashboardRepository {
 
   /// Simpan (atau perbarui) draft keputusan untuk kategori + subkategori ini.
   Future<void> saveDraft({
+    String? draftId,
     required String category,
     String? subcategory,
     required String title,

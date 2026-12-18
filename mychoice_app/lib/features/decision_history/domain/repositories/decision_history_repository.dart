@@ -14,6 +14,7 @@ abstract class DecisionHistoryRepository {
     String? finalOption,
     DateTime? decisionDate,
     Map<String, dynamic>? priorities,
+    Map<String, dynamic>? resultPayload,
   });
 
   /// Ambil daftar riwayat keputusan milik user login (terbaru dulu), lengkap

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:mychoice_app/features/what_if_simulation/presentation/providers/simulation_provider.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
@@ -112,14 +113,31 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
 
                             // ── Simulation Priorities ──────────────────────────────
                             _buildSectionTitle('Simulation Priorities'),
-                            const SizedBox(height: AppSpacing.md),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              'Enter a percentage for each criterion. The '
+                              'total must equal 100%.',
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: provider.autoBalance,
+                                icon: const Icon(Icons.balance, size: 16),
+                                label: const Text('Split evenly'),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
                             ...weights.entries.map((entry) {
                               final critId = entry.key;
                               final value = entry.value;
 
                               final displayName = _getDisplayName(critId);
 
-                              return _WeightSliderRow(
+                              return _WeightInputRow(
                                 critId: critId,
                                 displayName: displayName,
                                 value: value,
@@ -451,13 +469,13 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
 // Sub-widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _WeightSliderRow extends StatelessWidget {
+class _WeightInputRow extends StatefulWidget {
   final String critId;
   final String displayName;
   final double value;
   final ValueChanged<double> onChanged;
 
-  const _WeightSliderRow({
+  const _WeightInputRow({
     required this.critId,
     required this.displayName,
     required this.value,
@@ -465,57 +483,124 @@ class _WeightSliderRow extends StatelessWidget {
   });
 
   @override
+  State<_WeightInputRow> createState() => _WeightInputRowState();
+}
+
+class _WeightInputRowState extends State<_WeightInputRow> {
+  late final TextEditingController _controller;
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: _format(widget.value));
+    _focusNode = FocusNode();
+  }
+
+  @override
+  void didUpdateWidget(covariant _WeightInputRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_focusNode.hasFocus) return;
+    final parsed = double.tryParse(_controller.text.replaceAll(',', '.'));
+    if (parsed == null || (parsed - widget.value).abs() >= 0.05) {
+      final text = _format(widget.value);
+      if (_controller.text != text) _controller.text = text;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  String _format(double value) {
+    final rounded = value.roundToDouble();
+    if ((value - rounded).abs() < 0.05) return rounded.toStringAsFixed(0);
+    return value.toStringAsFixed(1);
+  }
+
+  void _onChanged(String raw) {
+    final parsed = double.tryParse(raw.replaceAll(',', '.').trim());
+    widget.onChanged(
+      parsed == null ? 0 : parsed.clamp(0, 100).toDouble(),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  displayName,
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.textPrimary,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Text(
-                value.toStringAsFixed(1),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.8),
+          borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+          border: Border.all(color: AppColors.primary40),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.displayName,
                 style: AppTypography.body.copyWith(
-                  color: AppColors.primary88,
-                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
                 ),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: AppColors.primary88,
-              inactiveTrackColor: AppColors.border,
-              thumbColor: Colors.white,
-              overlayColor: AppColors.primary88.withValues(alpha: 0.2),
-              valueIndicatorColor: AppColors.primary88,
-              valueIndicatorTextStyle: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            child: Slider(
-              value: value.clamp(0.0, 100.0),
-              min: 0.0,
-              max: 100.0,
-              divisions: 100,
-              activeColor: AppColors.primary88,
-              inactiveColor: AppColors.border,
-              onChanged: onChanged,
+            const SizedBox(width: AppSpacing.sm),
+            SizedBox(
+              width: 96,
+              child: TextField(
+                key: Key('what-if-input-${widget.critId}'),
+                controller: _controller,
+                focusNode: _focusNode,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                textAlign: TextAlign.end,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                ],
+                style: AppTypography.sectionInnerTitle.copyWith(
+                  color: AppColors.primaryDark,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  suffixText: '%',
+                  suffixStyle: AppTypography.smallSemibold.copyWith(
+                    color: AppColors.primaryDark,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                  filled: true,
+                  fillColor: AppColors.primary20,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.primary60),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: AppColors.primary60),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(
+                      color: AppColors.primary88,
+                      width: 1.4,
+                    ),
+                  ),
+                ),
+                onChanged: _onChanged,
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

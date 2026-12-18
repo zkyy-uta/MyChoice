@@ -21,6 +21,8 @@ import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart'
 import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_repository.dart';
+import 'package:mychoice_app/features/guided_tour/guided_tour_controller.dart';
+import 'package:mychoice_app/features/guided_tour/guided_tour_target.dart';
 import 'package:mychoice_app/features/decision_engine/data/datasources/saw_calculator.dart';
 import 'package:mychoice_app/features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_computation.dart';
@@ -43,6 +45,9 @@ class CreateDecisionScreen extends StatefulWidget {
     this.initialPriorities,
     this.initialCriteria,
     this.initialSpecs,
+    this.initialDraftId,
+    this.initialTitle,
+    this.initialStepName,
   });
 
   final bool isPremium;
@@ -55,6 +60,12 @@ class CreateDecisionScreen extends StatefulWidget {
   /// Spesifikasi awal untuk opsi yang diberikan lewat [initialOptions].
   /// Dipakai saat opsi belum ada di katalog, mis. dari layar lain atau test.
   final Map<String, Map<String, String>>? initialSpecs;
+
+  /// ID draft yang dilanjutkan lewat Resume. Dipakai agar penyimpanan draft
+  /// memperbarui baris yang sama, bukan membuat baris baru.
+  final String? initialDraftId;
+  final String? initialTitle;
+  final String? initialStepName;
 
   @override
   State<CreateDecisionScreen> createState() => _CreateDecisionScreenState();
@@ -83,6 +94,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   bool _isSavingPersonalCriteria = false;
   bool _isCheckingDailyDecisionLimit = false;
   String? _personalCriteriaError;
+  String? _draftId;
+  String? _savedTitle;
+  bool _preserveCriteriaOnCatalogLoad = false;
+  final GlobalKey _subcategorySectionKey = GlobalKey();
 
   // Manual option input (user-typed option not found in catalog)
   final TextEditingController _manualOptionController = TextEditingController();
@@ -123,12 +138,23 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   @override
   void initState() {
     super.initState();
+    _draftId = widget.initialDraftId;
+    _savedTitle = widget.initialTitle;
+    final initialCriteria = widget.initialCriteria;
+    final hasInitialCriteria =
+        initialCriteria != null && initialCriteria.isNotEmpty;
     if (widget.initialCategory != null) {
       _selectedCategory = widget.initialCategory;
     }
     if (widget.initialSubcategory != null) {
       _selectedSubcategory = widget.initialSubcategory;
-      _applyCriteriaForSubcategory(widget.initialSubcategory!);
+      if (hasInitialCriteria) {
+        // Resume: keep the saved criteria and weights from the draft. The
+        // catalog load below must not replace them with defaults.
+        _preserveCriteriaOnCatalogLoad = true;
+      } else {
+        _applyCriteriaForSubcategory(widget.initialSubcategory!);
+      }
     }
     if (widget.initialSubcategory != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -138,6 +164,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     }
     if (widget.initialOptions != null) {
       _selectedOptions.addAll(widget.initialOptions!.take(_maxOptions));
+      _tappedOptions.addAll(_selectedOptions);
     }
     if (widget.initialSpecs != null) {
       _optionSpecs.addAll(widget.initialSpecs!);
@@ -145,8 +172,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     if (widget.initialPriorities != null) {
       _priorities.addAll(widget.initialPriorities!);
     }
-    final initialCriteria = widget.initialCriteria;
-    if (initialCriteria != null && initialCriteria.isNotEmpty) {
+    if (hasInitialCriteria) {
       _selectedCriteria
         ..clear()
         ..addAll(initialCriteria);
@@ -171,6 +197,40 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         unawaited(_loadCatalogOptions(initialSubcategory));
       });
     }
+    if (widget.initialStepName != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _scrollToStep(widget.initialStepName!);
+      });
+    }
+  }
+
+  /// Resume membawa user kembali ke bagian yang terakhir dikerjakan.
+  void _scrollToStep(String stepName) {
+    final step = stepName.toLowerCase();
+    String? targetId;
+    BuildContext? targetContext;
+    if (step.contains('category')) {
+      targetId = GuidedTourKeys.categorySection;
+    } else if (step.contains('subcategory')) {
+      targetContext = _subcategorySectionKey.currentContext;
+    } else if (step.contains('option')) {
+      targetId = GuidedTourKeys.optionsSection;
+    } else if (step.contains('criteria')) {
+      targetId = GuidedTourKeys.criteriaSection;
+    } else if (step.contains('priorit')) {
+      targetId = GuidedTourKeys.prioritiesSection;
+    }
+    targetContext ??= targetId == null
+        ? null
+        : GuidedTourTargetRegistry.contextFor(targetId);
+    if (targetContext == null) return;
+    Scrollable.ensureVisible(
+      targetContext,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+      alignment: 0.08,
+    );
   }
 
   Future<void> _loadOptionSpecs() async {
@@ -522,6 +582,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   void _selectCategory(String category) {
     setState(() {
       _selectedCategory = category;
+      _savedTitle = null;
+      _preserveCriteriaOnCatalogLoad = false;
       _selectedSubcategory = null; // Reset subcategory
       _personalOptions.clear();
       _isLoadingPersonalOptions = false;
@@ -536,12 +598,36 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _catalogOptionsError = null;
       _isLoadingCatalogOptions = false;
     });
+    _notifyTour(GuidedTourController.actionCategorySelected);
+  }
+
+  void _notifyTour(String action) {
+    try {
+      context.read<GuidedTourController>().onAction(action);
+    } catch (_) {
+      // Tour is optional in isolated screens and tests.
+    }
+  }
+
+  void _setTourOverlayVisible(bool visible) {
+    try {
+      final tour = context.read<GuidedTourController>();
+      if (visible) {
+        tour.resumeOverlay();
+      } else {
+        tour.suspendOverlay();
+      }
+    } catch (_) {
+      // Tour is optional in isolated screens and tests.
+    }
   }
 
   void _selectSubcategory(String subcategory) {
     final category = _selectedCategory;
     setState(() {
       _selectedSubcategory = subcategory;
+      _savedTitle = null;
+      _preserveCriteriaOnCatalogLoad = false;
       _detailOption = null;
       _catalogItems.clear();
       _catalogCriteria.clear();
@@ -553,6 +639,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _isLoadingPersonalCriteria = false;
       _personalCriteriaError = null;
     });
+    _notifyTour(GuidedTourController.actionSubcategorySelected);
     _applyCriteriaForSubcategory(subcategory);
     unawaited(_loadCatalogCriteria(subcategory));
     unawaited(_loadPersonalOptions(subcategory));
@@ -683,7 +770,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           ..clear()
           ..addAll(criteria);
       });
-      if (criteria.isNotEmpty) _applyCriteriaForSubcategory(subcategory);
+      if (criteria.isNotEmpty && !_preserveCriteriaOnCatalogLoad) {
+        _applyCriteriaForSubcategory(subcategory);
+      }
     } catch (_) {
       // Keep the built-in defaults when the catalog criteria are unavailable.
     }
@@ -983,6 +1072,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     }
 
     if (addedAny) setState(() {});
+    if (addedAny && _selectedOptions.length >= 2) {
+      _notifyTour(GuidedTourController.actionOptionsAdded);
+    }
     if (reachedLimit) _showOptionLimitDialog(maxOptions);
   }
 
@@ -1240,6 +1332,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     setState(() {
       if (!_selectedOptions.contains(option)) _selectedOptions.add(option);
     });
+    if (_selectedOptions.length >= 2) {
+      _notifyTour(GuidedTourController.actionOptionsAdded);
+    }
   }
 
   Future<void> _editPersonalOption(Alternative option) async {
@@ -1394,6 +1489,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _rebalancePriorities();
     });
     _syncPriorityControllers();
+    if (_selectedCriteria.values.any((selected) => selected)) {
+      _notifyTour(GuidedTourController.actionCriteriaSelected);
+    }
   }
 
   TextEditingController _priorityControllerFor(String criterion) =>
@@ -1432,11 +1530,17 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           ? 0
           : parsed.clamp(0, 100).toDouble();
     });
+    if (_isPriorityTotalValid) {
+      _notifyTour(GuidedTourController.actionPrioritiesSet);
+    }
   }
 
   void _distributePrioritiesEvenly() {
     setState(_rebalancePriorities);
     _syncPriorityControllers();
+    if (_isPriorityTotalValid) {
+      _notifyTour(GuidedTourController.actionPrioritiesSet);
+    }
   }
 
   /// Rebalance all active criteria priorities so they total 100%.
@@ -1561,6 +1665,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       }
     }
 
+    // Hide the tour card while the review and processing dialogs are open.
+    // The tour returns on ResultScreen at step 9/10.
+    _setTourOverlayVisible(false);
     final shouldCalculate = await showDialog<bool>(
       context: context,
       builder: (_) => _DecisionReviewDialog(
@@ -1572,10 +1679,14 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         totalPriority: _totalPriority,
       ),
     );
-    if (shouldCalculate != true || !mounted) return;
+    if (shouldCalculate != true || !mounted) {
+      _setTourOverlayVisible(true);
+      return;
+    }
 
     final input = _buildSawInput();
     if (input == null) {
+      _setTourOverlayVisible(true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -1596,7 +1707,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         calculate: () => _calculateSaw(input, repository),
       ),
     );
-    if (computation == null || !mounted) return;
+    if (computation == null || !mounted) {
+      _setTourOverlayVisible(true);
+      return;
+    }
 
     final rankedChoices = computation.result.ranking
         .map(
@@ -1778,14 +1892,23 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 if (_selectedCategory != null) ...[
                   _buildSectionTitle('Choose Subcategory'),
                   const SizedBox(height: AppSpacing.md),
-                  _buildSubcategoryChips(),
+                  GuidedTourTarget(
+                    id: GuidedTourKeys.subcategorySection,
+                    child: KeyedSubtree(
+                      key: _subcategorySectionKey,
+                      child: _buildSubcategoryChips(),
+                    ),
+                  ),
                   const SizedBox(height: AppSpacing.xxl),
                 ],
 
                 // 3. Options Compared
                 _buildSectionTitle('Options Compared'),
                 const SizedBox(height: AppSpacing.md),
-                _buildOptionsSection(),
+                GuidedTourTarget(
+                  id: GuidedTourKeys.optionsSection,
+                  child: _buildOptionsSection(),
+                ),
                 const SizedBox(height: AppSpacing.xxl),
 
                 // 4. Criteria
@@ -1799,7 +1922,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                _buildCriteriaCheckboxes(),
+                GuidedTourTarget(
+                  id: GuidedTourKeys.criteriaSection,
+                  child: _buildCriteriaCheckboxes(),
+                ),
                 if (_selectedCategory == null || _selectedSubcategory == null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -1880,33 +2006,39 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   ),
                 ),
                 _buildPriorityHint(),
-                _buildPrioritySliders(),
+                GuidedTourTarget(
+                  id: GuidedTourKeys.prioritiesSection,
+                  child: _buildPrioritySliders(),
+                ),
                 const SizedBox(height: AppSpacing.md),
                 _buildTotalPriority(),
                 const SizedBox(height: AppSpacing.xxl),
 
                 // 6. Make a Decision Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: ElevatedButton(
-                    onPressed: _isCheckingDailyDecisionLimit
-                        ? null
-                        : _makeDecision,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryDark,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.buttonRadius,
+                GuidedTourTarget(
+                  id: GuidedTourKeys.makeDecisionButton,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: ElevatedButton(
+                      onPressed: _isCheckingDailyDecisionLimit
+                          ? null
+                          : _makeDecision,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryDark,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.buttonRadius,
+                          ),
                         ),
                       ),
-                    ),
-                    child: Text(
-                      _isCheckingDailyDecisionLimit
-                          ? 'Checking limit...'
-                          : 'Make a Decision',
-                      style: AppTypography.buttonLarge,
+                      child: Text(
+                        _isCheckingDailyDecisionLimit
+                            ? 'Checking limit...'
+                            : 'Make a Decision',
+                        style: AppTypography.buttonLarge,
+                      ),
                     ),
                   ),
                 ),
@@ -1967,7 +2099,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   String get _draftTitle =>
-      _selectedSubcategory ?? _selectedCategory ?? 'Decision';
+      (_savedTitle != null && _savedTitle!.trim().isNotEmpty)
+      ? _savedTitle!
+      : (_selectedSubcategory ?? _selectedCategory ?? 'Decision');
 
   String get _draftStepName {
     if (_selectedCategory == null) return 'Step 1: Choose Category';
@@ -2024,6 +2158,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     try {
       final repository = context.read<DashboardRepository>();
       await repository.saveDraft(
+        draftId: _draftId,
         category: category,
         subcategory: _selectedSubcategory,
         title: _draftTitle,
@@ -2040,7 +2175,18 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   void _navigateAway(String? route) {
     if (route != null) {
-      Navigator.of(context).pushReplacementNamed(route);
+      final navigator = Navigator.of(context);
+      // Return to an existing page when it is already in the stack. Pushing a
+      // second Dashboard would keep the old one alive below it.
+      var found = false;
+      navigator.popUntil((r) {
+        if (r.settings.name == route) {
+          found = true;
+          return true;
+        }
+        return r.isFirst;
+      });
+      if (!found) navigator.pushReplacementNamed(route);
       return;
     }
     setState(() => _allowPop = true);
@@ -2058,8 +2204,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   Widget _buildCategoryCards() {
-    return Row(
-      children: _categoryIcons.entries.map((entry) {
+    return GuidedTourTarget(
+      id: GuidedTourKeys.categorySection,
+      child: Row(
+        children: _categoryIcons.entries.map((entry) {
         final isSelected = _selectedCategory == entry.key;
         return Expanded(
           child: Padding(
@@ -2073,6 +2221,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           ),
         );
       }).toList(),
+      ),
     );
   }
 
@@ -2938,64 +3087,31 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
             style: AppTypography.small.copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: 'Search for options',
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      size: 20,
-                      color: AppColors.textTertiary,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                      borderSide: const BorderSide(color: AppColors.primary88),
-                    ),
-                  ),
-                ),
+          TextField(
+            decoration: InputDecoration(
+              hintText: 'Search for options',
+              prefixIcon: const Icon(
+                Icons.search,
+                size: 20,
+                color: AppColors.textTertiary,
               ),
-              const SizedBox(width: AppSpacing.sm),
-              SizedBox(
-                height: 44,
-                child: OutlinedButton(
-                  key: const Key('add-selected-options'),
-                  onPressed: _tappedOptions.isEmpty ? null : _addTappedOptions,
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.add,
-                    size: 20,
-                    color: AppColors.textPurple,
-                  ),
-                ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
               ),
-            ],
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                borderSide: const BorderSide(color: AppColors.primary88),
+              ),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
 
@@ -3116,6 +3232,46 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
               ),
             );
           }),
+
+          // Add Option button sits below the list so the user can select an
+          // option, review its details, then scroll down to add another one
+          // without going back to the top of the page.
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            _tappedOptions.isEmpty
+                ? 'Tap an option above to review its details, then add it here.'
+                : '${_tappedOptions.length} option(s) ready to add.',
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: FilledButton.icon(
+              key: const Key('add-selected-options'),
+              onPressed: _tappedOptions.isEmpty ? null : _addTappedOptions,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryDark,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: AppColors.grey300,
+                disabledForegroundColor: AppColors.grey600,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.buttonRadius),
+                ),
+              ),
+              icon: const Icon(Icons.add_circle_outline, size: 20),
+              label: Text(
+                _tappedOptions.isEmpty
+                    ? 'Add Option'
+                    : 'Add Option (${_tappedOptions.length})',
+                style: AppTypography.buttonMedium,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
 
           // Manual option input (option not found in catalog)
           Text(

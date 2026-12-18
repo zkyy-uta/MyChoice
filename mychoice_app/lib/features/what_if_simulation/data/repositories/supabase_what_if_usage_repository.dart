@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/what_if_quota.dart';
 import '../../domain/entities/what_if_simulation_result.dart';
+import '../../domain/entities/what_if_usage_summary.dart';
 import '../../domain/repositories/what_if_usage_repository.dart';
 
 /// Kuota What-If dihitung di server lewat RPC, sehingga batas Basic (1x) dan
@@ -19,7 +20,7 @@ class SupabaseWhatIfUsageRepository implements WhatIfUsageRepository {
       params: {'p_decision_key': decisionKey},
     );
     if (response is! Map) {
-      throw const FormatException('Respons kuota What-If tidak valid.');
+      throw const FormatException('Invalid What-If quota response.');
     }
     return WhatIfQuota.fromMap(Map<String, dynamic>.from(response));
   }
@@ -31,7 +32,7 @@ class SupabaseWhatIfUsageRepository implements WhatIfUsageRepository {
       params: {'p_decision_key': decisionKey},
     );
     if (response is! Map) {
-      throw const FormatException('Respons kuota What-If tidak valid.');
+      throw const FormatException('Invalid What-If quota response.');
     }
     return WhatIfQuota.fromMap(Map<String, dynamic>.from(response));
   }
@@ -79,7 +80,7 @@ class SupabaseWhatIfUsageRepository implements WhatIfUsageRepository {
       params: {'p_decision_history_id': decisionHistoryId},
     );
     if (response is! List) {
-      throw const FormatException('Respons hasil What-If tidak valid.');
+      throw const FormatException('Invalid What-If result response.');
     }
     return response
         .whereType<Map>()
@@ -88,5 +89,50 @@ class SupabaseWhatIfUsageRepository implements WhatIfUsageRepository {
               WhatIfSimulationResult.fromMap(Map<String, dynamic>.from(row)),
         )
         .toList();
+  }
+
+  /// Hitung pemakaian What-If langsung dari tabel `what_if_simulations`.
+  /// Hanya baris yang sudah punya hasil peringkat yang dihitung sebagai
+  /// simulasi selesai, sehingga angka yang tampil adalah data nyata.
+  @override
+  Future<WhatIfUsageSummary> getUsageSummary() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return const WhatIfUsageSummary.empty();
+
+    final rows = await _client
+        .from('what_if_simulations')
+        .select(
+          'id, decision_key, decision_history_id, simulated_ranking, created_at',
+        )
+        .eq('user_id', userId)
+        .order('created_at', ascending: false);
+
+    var totalRuns = 0;
+    final decisions = <String>{};
+    DateTime? latestAt;
+    for (final row in rows) {
+      final ranking = row['simulated_ranking'];
+      if (ranking == null) continue;
+      if (ranking is List && ranking.isEmpty) continue;
+      totalRuns++;
+      final decisionId =
+          row['decision_history_id']?.toString() ??
+          row['decision_key']?.toString() ??
+          row['id'].toString();
+      decisions.add(decisionId);
+      final createdAt = DateTime.tryParse(
+        row['created_at']?.toString() ?? '',
+      );
+      if (createdAt != null &&
+          (latestAt == null || createdAt.isAfter(latestAt))) {
+        latestAt = createdAt;
+      }
+    }
+
+    return WhatIfUsageSummary(
+      totalRuns: totalRuns,
+      decisionCount: decisions.length,
+      latestAt: latestAt,
+    );
   }
 }

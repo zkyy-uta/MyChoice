@@ -15,7 +15,7 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
   String get _currentUserId {
     final user = _client.auth.currentUser;
     if (user == null) {
-      throw AuthenticationError(message: 'User belum login.');
+      throw AuthenticationError(message: 'User is not logged in.');
     }
     return user.id;
   }
@@ -26,13 +26,13 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
       final response = await _client.rpc('can_create_user_decision_today');
       if (response is! bool) {
         throw const FormatException(
-          'Respons pemeriksaan batas keputusan tidak valid.',
+          'Invalid daily decision limit response.',
         );
       }
       return response;
     } on PostgrestException catch (error) {
       throw Exception(
-        'Gagal memeriksa batas keputusan harian: ${error.message}',
+        'Failed to check the daily decision limit: ${error.message}',
       );
     }
   }
@@ -46,24 +46,47 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
     String? finalOption,
     DateTime? decisionDate,
     Map<String, dynamic>? priorities,
+    Map<String, dynamic>? resultPayload,
   }) async {
     try {
-      final response = await _client.rpc(
-        'create_user_decision_history',
-        params: {
-          'p_category': category,
-          'p_subcategory': subcategory,
-          'p_title': title,
-          'p_score': score,
-          'p_final_option': finalOption,
-          'p_decision_date': (decisionDate ?? DateTime.now()).toIso8601String(),
-          'p_priorities': priorities ?? const {},
-        },
-      );
-      if (response is! Map) {
-        throw const FormatException(
-          'Respons penyimpanan keputusan tidak valid.',
+      final params = {
+        'p_category': category,
+        'p_subcategory': subcategory,
+        'p_title': title,
+        'p_score': score,
+        'p_final_option': finalOption,
+        'p_decision_date': (decisionDate ?? DateTime.now()).toIso8601String(),
+        'p_priorities': priorities ?? const {},
+        'p_result_payload': resultPayload ?? const {},
+      };
+      Map response;
+      try {
+        final rpcResponse = await _client.rpc(
+          'create_user_decision_history',
+          params: params,
         );
+        if (rpcResponse is! Map) {
+          throw const FormatException(
+            'Invalid decision save response.',
+          );
+        }
+        response = rpcResponse;
+      } on PostgrestException catch (error) {
+        // Sebelum migration 20261218000000 dijalankan, RPC lama belum punya
+        // parameter result_payload. Tetap simpan keputusan tanpa payload.
+        if (!error.message.contains('p_result_payload')) rethrow;
+        final fallbackParams = Map<String, dynamic>.from(params)
+          ..remove('p_result_payload');
+        final rpcResponse = await _client.rpc(
+          'create_user_decision_history',
+          params: fallbackParams,
+        );
+        if (rpcResponse is! Map) {
+          throw const FormatException(
+            'Invalid decision save response.',
+          );
+        }
+        response = rpcResponse;
       }
       return DecisionHistoryModel.fromJson(
         Map<String, dynamic>.from(response),
@@ -72,8 +95,7 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
       if (error.message.contains('BASIC_DAILY_DECISION_LIMIT')) {
         throw PlanLimitExceededException(
           message:
-              'Paket Basic hanya dapat menyimpan satu keputusan per hari '
-              '(WIB).',
+              'The Basic plan can only save one decision per day (WIB).',
           feature: 'daily_decisions',
           limit: 1,
           attempted: 2,
@@ -81,7 +103,7 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
           originalError: error,
         );
       }
-      throw Exception('Gagal menyimpan riwayat keputusan: ${error.message}');
+      throw Exception('Failed to save decision history: ${error.message}');
     }
   }
 
@@ -92,7 +114,7 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
       // Basic 7 hari, Premium/Admin 30 hari.
       final response = await _client.rpc('get_user_decision_histories');
       if (response is! List) {
-        throw const FormatException('Respons riwayat keputusan tidak valid.');
+        throw const FormatException('Invalid decision history response.');
       }
       return response
           .map(
@@ -102,9 +124,9 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
           )
           .toList();
     } on PostgrestException catch (e) {
-      throw Exception('Gagal memuat riwayat keputusan: ${e.message}');
+      throw Exception('Failed to load decision history: ${e.message}');
     } on Object catch (e) {
-      throw Exception('Gagal memuat riwayat keputusan: $e');
+      throw Exception('Failed to load decision history: $e');
     }
   }
 
@@ -116,16 +138,16 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
         params: {'p_id': id},
       );
       if (response is! List) {
-        throw const FormatException('Respons detail riwayat tidak valid.');
+        throw const FormatException('Invalid history detail response.');
       }
       if (response.isEmpty) return null;
       return DecisionHistoryModel.fromJson(
         Map<String, dynamic>.from(response.first as Map),
       ).toEntity();
     } on PostgrestException catch (e) {
-      throw Exception('Gagal memuat detail riwayat: ${e.message}');
+      throw Exception('Failed to load history detail: ${e.message}');
     } on Object catch (e) {
-      throw Exception('Gagal memuat detail riwayat: $e');
+      throw Exception('Failed to load history detail: $e');
     }
   }
 
@@ -138,7 +160,7 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
     final userId = _currentUserId;
 
     if (rating < 1 || rating > 5) {
-      throw Exception('Rating harus antara 1 dan 5 bintang.');
+      throw Exception('Rating must be between 1 and 5 stars.');
     }
 
     try {
@@ -179,9 +201,9 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
           .eq('id', decisionHistoryId)
           .eq('user_id', userId);
     } on PostgrestException catch (e) {
-      throw Exception('Gagal menyimpan ulasan dan rating: ${e.message}');
+      throw Exception('Failed to save review and rating: ${e.message}');
     } on Object catch (e) {
-      throw Exception('Gagal menyimpan ulasan dan rating: $e');
+      throw Exception('Failed to save review and rating: $e');
     }
   }
 
@@ -196,9 +218,9 @@ class SupabaseDecisionHistoryRepository implements DecisionHistoryRepository {
           .eq('id', id)
           .eq('user_id', userId);
     } on PostgrestException catch (e) {
-      throw Exception('Gagal menghapus riwayat keputusan: ${e.message}');
+      throw Exception('Failed to delete decision history: ${e.message}');
     } on Object catch (e) {
-      throw Exception('Gagal menghapus riwayat keputusan: $e');
+      throw Exception('Failed to delete decision history: $e');
     }
   }
 }

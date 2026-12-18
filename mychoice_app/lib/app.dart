@@ -5,7 +5,10 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 import 'core/routes/app_routes.dart';
+import 'core/routes/app_routes_navigator.dart';
 import 'core/theme/app_theme.dart';
+import 'features/guided_tour/guided_tour_controller.dart';
+import 'features/guided_tour/guided_tour_overlay.dart';
 import 'features/auth/data/repositories/supabase_auth_repository.dart';
 import 'features/auth/domain/repositories/auth_repository.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
@@ -52,7 +55,6 @@ import 'features/dashboard/data/repositories/supabase_dashboard_repository.dart'
 import 'features/dashboard/domain/repositories/dashboard_repository.dart';
 import 'features/dashboard/presentation/providers/dashboard_provider.dart';
 
-final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> appScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
@@ -265,6 +267,10 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
         ChangeNotifierProvider<ComparisonProvider>(
           create: (_) => ComparisonProvider(),
         ),
+        // Interactive first-time guided tour
+        ChangeNotifierProvider<GuidedTourController>(
+          create: (_) => GuidedTourController(),
+        ),
       ],
       child: MaterialApp(
         title: 'MyChoice',
@@ -273,7 +279,7 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
         navigatorKey: appNavigatorKey,
         builder: (context, child) {
           _authProvider = context.read<AuthProvider>();
-          return child!;
+          return GuidedTourHost(child: child!);
         },
         theme: AppTheme.lightTheme,
         initialRoute: widget.initialPasswordRecovery ? '/reset-password' : '/',

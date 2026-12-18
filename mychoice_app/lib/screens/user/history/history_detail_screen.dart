@@ -5,8 +5,11 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/mobile_background.dart';
+import 'package:mychoice_app/features/decision_history/domain/entities/decision_history.dart';
+import 'package:mychoice_app/features/decision_history/domain/services/saved_decision_codec.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:mychoice_app/features/what_if_simulation/domain/entities/what_if_simulation_result.dart';
+import '../decision/result_screen.dart';
 import 'package:mychoice_app/features/what_if_simulation/domain/repositories/what_if_usage_repository.dart';
 
 class HistoryDecision {
@@ -68,6 +71,7 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
   int _selectedRating = 0;
   bool _isSaving = false;
   bool _hasSavedReview = false;
+  bool _openingResult = false;
   List<WhatIfSimulationResult> _whatIfResults = const [];
 
   @override
@@ -108,6 +112,83 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
     if (result.simulatedRanking.isEmpty) return '-';
     final score = result.simulatedRanking.first.score;
     return (score > 1.5 ? score / 100 : score).toStringAsFixed(2);
+  }
+
+  /// Buka kembali hasil keputusan asli yang tersimpan. Bila payload lengkap
+  /// tersedia, semua alternatif, kriteria, bobot, peringkat, dan analisis
+  /// dipulihkan tanpa menghitung ulang. Riwayat lama tanpa payload memakai
+  /// data ringkas yang tersimpan di riwayat.
+  Future<void> _openDecisionResult() async {
+    if (_openingResult) return;
+    setState(() => _openingResult = true);
+    try {
+      final historyId = widget.decisionHistoryId ?? widget.decision.id;
+      DecisionHistory? detail;
+      try {
+        detail = await context
+            .read<DecisionHistoryProvider>()
+            .loadDetail(historyId);
+      } catch (_) {
+        detail = null;
+      }
+      if (!mounted) return;
+
+      final saved = SavedDecisionCodec.decode(detail?.resultPayload);
+      if (saved != null) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ResultScreen(
+              decisionKey: saved.decisionKey,
+              category: saved.category,
+              subcategory: saved.subcategory,
+              choices: saved.result.ranking
+                  .map(
+                    (ranked) => RankedChoice(
+                      name: ranked.alternative.name,
+                      score: ranked.compositeScore / 100,
+                    ),
+                  )
+                  .toList(),
+              sawResult: saved.result,
+              matrix: saved.matrix,
+              criteriaMap: saved.criteriaMap,
+              weights: saved.weights,
+              excludedCriteria: saved.excludedCriteria,
+              priorities: saved.priorities,
+              fromHistory: true,
+              restoredAnalysisNote: saved.analysisNote,
+            ),
+          ),
+        );
+        return;
+      }
+
+      final category = detail?.category ?? widget.decision.category;
+      final subcategory = detail?.subcategory ?? widget.decision.title;
+      final score = detail?.score ?? widget.decision.score;
+      final priorities = detail?.priorities.isNotEmpty == true
+          ? detail!.priorities
+          : Map<String, dynamic>.from(
+              widget.decision.priorities.map(
+                (key, value) => MapEntry(key, value),
+              ),
+            );
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ResultScreen(
+            category: category,
+            subcategory: subcategory,
+            choices: [
+              RankedChoice(name: widget.decision.title, score: score),
+            ],
+            priorities: priorities,
+            fromHistory: true,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _openingResult = false);
+    }
   }
 
   @override
@@ -205,6 +286,35 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                       const SizedBox(height: AppSpacing.sm),
                       Text(widget.decision.title, style: AppTypography.small),
                       const SizedBox(height: AppSpacing.md),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: FilledButton.icon(
+                          key: const Key('view-decision-result'),
+                          onPressed: _openingResult
+                              ? null
+                              : _openDecisionResult,
+                          icon: _openingResult
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.insights_rounded,
+                                  size: 18,
+                                ),
+                          label: Text(
+                            _openingResult
+                                ? 'Opening...'
+                                : 'View Decision Result',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
                       _DetailSection(
                         title: 'Decision Date',
                         child: Text(
@@ -332,25 +442,32 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              children: List.generate(
-                                5,
-                                (index) => IconButton(
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(),
-                                  icon: Icon(
-                                    Icons.star_rounded,
-                                    size: 20,
-                                    color: index < _selectedRating
-                                        ? AppColors.warning80
-                                        : AppColors.grey300,
+                              children: List.generate(5, (index) {
+                                final isSelected = index < _selectedRating;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 2),
+                                  child: IconButton(
+                                    padding: const EdgeInsets.all(4),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 36,
+                                      minHeight: 36,
+                                    ),
+                                    tooltip: 'Rate ${index + 1} star',
+                                    icon: Icon(
+                                      Icons.star_rounded,
+                                      size: 30,
+                                      color: isSelected
+                                          ? const Color(0xFFC27A00)
+                                          : AppColors.grey400,
+                                    ),
+                                    onPressed: () {
+                                      setState(() {
+                                        _selectedRating = index + 1;
+                                      });
+                                    },
                                   ),
-                                  onPressed: () {
-                                    setState(() {
-                                      _selectedRating = index + 1;
-                                    });
-                                  },
-                                ),
-                              ),
+                                );
+                              }),
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             Text(
@@ -358,7 +475,12 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                                   ? 'No rating yet'
                                   : 'Rating: $_selectedRating stars',
                               style: AppTypography.small.copyWith(
-                                color: AppColors.textSecondary,
+                                color: _selectedRating == 0
+                                    ? AppColors.textSecondary
+                                    : const Color(0xFF8A5700),
+                                fontWeight: _selectedRating == 0
+                                    ? FontWeight.w400
+                                    : FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: AppSpacing.xs),

@@ -56,6 +56,7 @@ class DecisionHistoryProvider extends ChangeNotifier {
     String? finalOption,
     DateTime? decisionDate,
     Map<String, dynamic>? priorities,
+    Map<String, dynamic>? resultPayload,
   }) async {
     _setLoading(true);
     _setError(null);
@@ -68,6 +69,7 @@ class DecisionHistoryProvider extends ChangeNotifier {
         finalOption: finalOption,
         decisionDate: decisionDate,
         priorities: priorities,
+        resultPayload: resultPayload,
       );
       _histories.insert(0, created);
       notifyListeners();

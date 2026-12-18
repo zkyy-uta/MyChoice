@@ -14,6 +14,7 @@ class FakeDecisionHistoryRepository implements DecisionHistoryRepository {
     String? finalOption,
     DateTime? decisionDate,
     Map<String, dynamic>? priorities,
+    Map<String, dynamic>? resultPayload,
   }) => throw UnimplementedError();
 
   @override

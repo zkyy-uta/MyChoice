@@ -40,6 +40,7 @@ class DashboardProvider extends ChangeNotifier {
   }
 
   Future<bool> saveDraft({
+    String? draftId,
     required String category,
     String? subcategory,
     required String title,
@@ -51,6 +52,7 @@ class DashboardProvider extends ChangeNotifier {
   }) async {
     try {
       await _repository.saveDraft(
+        draftId: draftId,
         category: category,
         subcategory: subcategory,
         title: title,

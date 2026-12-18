@@ -90,9 +90,9 @@ class SupabaseKatalogRepository implements KatalogRepository {
       final response = await query.order('nama_pilihan');
       return _mapRows(response as List<dynamic>);
     } on PostgrestException catch (e) {
-      throw Exception('Gagal memuat katalog: ${e.message}');
+      throw Exception('Failed to load catalog: ${e.message}');
     } catch (e) {
-      throw Exception('Gagal memuat katalog: $e');
+      throw Exception('Failed to load catalog: $e');
     }
   }
 
@@ -121,9 +121,9 @@ class SupabaseKatalogRepository implements KatalogRepository {
         );
       }).toList();
     } on PostgrestException catch (e) {
-      throw Exception('Gagal memuat kriteria: ${e.message}');
+      throw Exception('Failed to load criteria: ${e.message}');
     } catch (e) {
-      throw Exception('Gagal memuat kriteria: $e');
+      throw Exception('Failed to load criteria: $e');
     }
   }
 
@@ -159,9 +159,9 @@ class SupabaseKatalogRepository implements KatalogRepository {
       if (response == null) return null;
       return _mapRows([response])[0];
     } on PostgrestException catch (e) {
-      throw Exception('Gagal memuat detail barang: ${e.message}');
+      throw Exception('Failed to load item details: ${e.message}');
     } catch (e) {
-      throw Exception('Gagal memuat detail barang: $e');
+      throw Exception('Failed to load item details: $e');
     }
   }
 
@@ -183,7 +183,7 @@ class SupabaseKatalogRepository implements KatalogRepository {
       );
       final body = response.data;
       if (body is! Map || body['detail'] is! Map) {
-        throw const FormatException('Respons seeding katalog tidak valid.');
+        throw const FormatException('Invalid catalog seeding response.');
       }
 
       final detail = body['detail'] as Map;
@@ -191,14 +191,14 @@ class SupabaseKatalogRepository implements KatalogRepository {
       for (final entry in detail.entries) {
         if (entry.key is! String || entry.value is! num) {
           throw const FormatException(
-            'Detail respons seeding katalog tidak valid.',
+            'Invalid catalog seeding response detail.',
           );
         }
         result[entry.key as String] = (entry.value as num).toInt();
       }
       return result;
     } catch (e) {
-      throw Exception('Gagal menjalankan seeding katalog: $e');
+      throw Exception('Failed to run catalog seeding: $e');
     }
   }
 }
