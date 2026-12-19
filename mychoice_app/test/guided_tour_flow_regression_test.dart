@@ -104,14 +104,26 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(optionA));
       await tester.pumpAndSettle();
+      var addDetail = find.byKey(const Key('add-option-from-detail'));
+      await tester.ensureVisible(addDetail);
+      await tester.pumpAndSettle();
+      await tester.tap(addDetail);
+      await tester.pumpAndSettle();
+      final another = find.byKey(const Key('select-another-option'));
+      if (another.evaluate().isNotEmpty) {
+        await tester.ensureVisible(another);
+        await tester.pumpAndSettle();
+        await tester.tap(another);
+        await tester.pumpAndSettle();
+      }
       await tester.ensureVisible(find.text(optionB));
       await tester.pumpAndSettle();
       await tester.tap(find.text(optionB));
       await tester.pumpAndSettle();
-      final addOptions = find.byKey(const Key('add-selected-options'));
-      await tester.ensureVisible(addOptions);
+      addDetail = find.byKey(const Key('add-option-from-detail'));
+      await tester.ensureVisible(addDetail);
       await tester.pumpAndSettle();
-      await tester.tap(addOptions);
+      await tester.tap(addDetail);
       await tester.pumpAndSettle();
       expect(tour.currentIndex, 5);
       expect(find.text('Choose evaluation criteria'), findsOneWidget);
@@ -218,7 +230,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(430, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final controller = GuidedTourController()..restart('result-user');
+      final controller = GuidedTourController();
+      await controller.maybeStart('result-user');
       controller.next();
       controller.onAction(GuidedTourController.actionOpenCreate);
       controller.onAction(GuidedTourController.actionCategorySelected);

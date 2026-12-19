@@ -238,32 +238,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
 
-                const SizedBox(height: AppSpacing.xs),
-                Center(
-                  child: TextButton.icon(
-                    key: const Key('restart-guided-tour'),
-                    onPressed: () {
-                      try {
-                        final userId = context.read<AuthProvider>().user?.id;
-                        context.read<GuidedTourController>().restart(userId);
-                      } catch (_) {
-                        // Guided tour is optional in isolated screens and tests.
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.explore_rounded,
-                      size: 18,
-                      color: AppColors.primaryDark,
-                    ),
-                    label: Text(
-                      'Restart Tutorial',
-                      style: AppTypography.smallSemibold.copyWith(
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ),
-                ),
-
                 if (dashboard.error != null) ...[
                   const SizedBox(height: AppSpacing.md),
                   Padding(

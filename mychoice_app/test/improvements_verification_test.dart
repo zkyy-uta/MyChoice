@@ -12,6 +12,7 @@ import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_re
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:mychoice_app/features/guided_tour/guided_tour_controller.dart';
 import 'package:mychoice_app/features/guided_tour/guided_tour_overlay.dart';
+import 'package:mychoice_app/features/guided_tour/guided_tour_status_repository.dart';
 import 'package:mychoice_app/features/priority_setting/domain/usecases/auto_balance_usecase.dart';
 import 'package:mychoice_app/features/what_if_simulation/domain/entities/what_if_quota.dart';
 import 'package:mychoice_app/features/what_if_simulation/domain/entities/what_if_simulation_result.dart';
@@ -28,15 +29,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'test_support/fake_decision_history_repository.dart';
 
+class _FakeGuidedTourStatusRepository implements GuidedTourStatusRepository {
+  bool completed = false;
+  int markCompletedCalls = 0;
+
+  @override
+  Future<bool> isCompleted() async => completed;
+
+  @override
+  Future<void> markCompleted() async {
+    completed = true;
+    markCompletedCalls++;
+  }
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('guided tour opens once, navigates, skips, and restarts', (
+  testWidgets('guided tour opens once per account, navigates, and skips', (
     tester,
   ) async {
-    final controller = GuidedTourController();
+    final status = _FakeGuidedTourStatusRepository();
+    final controller = GuidedTourController(statusRepository: status);
     await controller.maybeStart('user-tour');
     expect(controller.isActive, isTrue);
     expect(controller.currentIndex, 0);
@@ -66,23 +82,39 @@ void main() {
     expect(controller.isActive, isFalse);
     expect(find.text('Welcome to MyChoice'), findsNothing);
 
-    // Completion is saved: the tour does not auto-open again for this user.
-    final again = GuidedTourController();
+    // Completion is saved in the database for this account.
+    expect(status.completed, isTrue);
+    expect(status.markCompletedCalls, 1);
+
+    // Even with empty local storage (new device/browser), the tour stays
+    // closed because completion lives on the account.
+    SharedPreferences.setMockInitialValues({});
+    final again = GuidedTourController(statusRepository: status);
     await again.maybeStart('user-tour');
     expect(again.isActive, isFalse);
-
-    // Restart starts the tour again from the first step.
-    again.restart('user-tour');
-    expect(again.isActive, isTrue);
-    expect(again.currentIndex, 0);
     controller.dispose();
     again.dispose();
+  });
+
+  testWidgets('legacy local completion is copied to the account once', (
+    tester,
+  ) async {
+    final status = _FakeGuidedTourStatusRepository();
+    SharedPreferences.setMockInitialValues({
+      'guided_tour_completed_legacy-user': true,
+    });
+    final controller = GuidedTourController(statusRepository: status);
+    await controller.maybeStart('legacy-user');
+    expect(controller.isActive, isFalse);
+    expect(status.completed, isTrue);
+    controller.dispose();
   });
 
   testWidgets('guided tour advances when the highlighted action is done', (
     tester,
   ) async {
-    final controller = GuidedTourController()..restart('user-action');
+    final controller = GuidedTourController();
+    await controller.maybeStart('user-action');
     controller.next(); // step 1: dashboard create button
     expect(controller.currentIndex, 1);
     controller.onAction('open-create');

@@ -214,13 +214,15 @@ void main() {
     for (final option in options) {
       final optionFinder = find.text(option);
       await tester.ensureVisible(optionFinder);
+      await tester.pumpAndSettle();
       await tester.tap(optionFinder);
-      await tester.pump();
+      await tester.pumpAndSettle();
+      final addButton = find.byKey(const Key('add-option-from-detail'));
+      await tester.ensureVisible(addButton);
+      await tester.pumpAndSettle();
+      await tester.tap(addButton);
+      await tester.pumpAndSettle();
     }
-    final addOptionsButton = find.byKey(const Key('add-selected-options'));
-    await tester.ensureVisible(addOptionsButton);
-    await tester.tap(addOptionsButton);
-    await tester.pumpAndSettle();
 
     expect(find.text('Options Compared (3)'), findsOneWidget);
     expect(find.text('Option limit reached'), findsOneWidget);

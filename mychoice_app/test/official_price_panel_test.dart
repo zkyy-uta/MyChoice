@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_criterion.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
+import 'package:mychoice_app/features/katalog/domain/entities/katalog_overview.dart';
 import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
 import 'package:mychoice_app/screens/user/decision/create_decision_screen.dart';
 import 'package:provider/provider.dart';
@@ -64,6 +65,10 @@ class _FakeKatalogRepository implements KatalogRepository {
       const [];
 
   @override
+  Future<KatalogOverview> getOverview() async =>
+      const KatalogOverview(categories: [], subcategories: []);
+
+  @override
   Future<KatalogItem?> getById(String idPilihanKatalog) async => item;
 
   @override
@@ -118,10 +123,14 @@ void main() {
     // and reopen the panel. Opening a detail always revalidates it, so the new
     // official price must appear without pressing the refresh button.
     repository.item = _syncedItem;
+    await tester.ensureVisible(option.first);
+    await tester.pumpAndSettle();
     await tester.tap(option.first);
     await tester.pumpAndSettle();
     expect(find.text('Official price'), findsNothing);
 
+    await tester.ensureVisible(option.first);
+    await tester.pumpAndSettle();
     await tester.tap(option.first);
     await tester.pumpAndSettle();
 

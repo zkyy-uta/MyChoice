@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/routes/app_routes_navigator.dart';
+import 'guided_tour_status_repository.dart';
 
 /// Identifiers for the real UI elements highlighted by the guided tour.
 /// Each target registers itself through [GuidedTourTarget] in
@@ -44,7 +45,10 @@ class GuidedTourStep {
 /// The tour runs on top of the real MyChoice screens, uses real GlobalKeys,
 /// and saves completion per user so it only opens automatically once.
 class GuidedTourController extends ChangeNotifier {
-  GuidedTourController();
+  GuidedTourController({GuidedTourStatusRepository? statusRepository})
+    : _statusRepository = statusRepository;
+
+  final GuidedTourStatusRepository? _statusRepository;
 
   static const String _prefsPrefix = 'guided_tour_completed_';
   static const String actionOpenCreate = 'open-create';
@@ -171,16 +175,59 @@ class GuidedTourController extends ChangeNotifier {
 
   String _prefsKey(String userId) => '$_prefsPrefix${userId.isEmpty ? 'user' : userId}';
 
-  /// Auto-start the tour once for a user that has not completed it.
+  Future<SharedPreferences?> _prefs() async {
+    try {
+      return await SharedPreferences.getInstance();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _cacheCompleted(SharedPreferences? prefs, String id) async {
+    try {
+      await prefs?.setBool(_prefsKey(id), true);
+    } catch (_) {
+      // Local cache is optional; the database is the source of truth.
+    }
+  }
+
+  /// Auto-start the tour once for a user that has not completed it yet.
+  ///
+  /// Completion status is stored per account in the database. The old local
+  /// preference is only used to migrate users who already finished the tour
+  /// before the status moved to the database.
   Future<void> maybeStart(String? userId) async {
     if (_active) return;
     final id = userId ?? '';
     if (_checkedFor == id) return;
     _checkedFor = id;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_prefsKey(id)) == true) return;
-    } catch (_) {
+    final prefs = await _prefs();
+    final legacyDone = prefs?.getBool(_prefsKey(id)) == true;
+    final repository = _statusRepository;
+    if (repository != null) {
+      try {
+        final serverDone = await repository.isCompleted();
+        if (serverDone) {
+          await _cacheCompleted(prefs, id);
+          return;
+        }
+        if (legacyDone) {
+          // Existing user completed the tour before completion was saved in
+          // the database. Copy the local status to the account once.
+          try {
+            await repository.markCompleted();
+          } catch (_) {
+            // Retried on the next login while the local flag stays true.
+          }
+          await _cacheCompleted(prefs, id);
+          return;
+        }
+      } catch (_) {
+        // Do not show the tour again when the status cannot be checked; the
+        // next login will check the server again.
+        return;
+      }
+    } else if (legacyDone) {
       return;
     }
     _userId = id;
@@ -190,29 +237,16 @@ class GuidedTourController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Restart the tour from the first step, for example from Profile.
-  void restart(String? userId) {
-    _userId = userId ?? '';
-    _checkedFor = _userId;
-    _index = 0;
-    _obscured = false;
-    _active = true;
-    notifyListeners();
-    final navigator = appNavigatorKey.currentState;
-    if (navigator != null) {
-      navigator.pushNamedAndRemoveUntil('/dashboard', (route) => false);
-    }
-  }
-
   Future<void> _markCompleted() async {
     final id = _userId ?? '';
     _checkedFor = id;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_prefsKey(id), true);
+      await _statusRepository?.markCompleted();
     } catch (_) {
-      // Completion still applies for this session if storage fails.
+      // A local cache below keeps the tour closed for this device.
     }
+    final prefs = await _prefs();
+    await _cacheCompleted(prefs, id);
   }
 
   Future<void> skip() => _close();

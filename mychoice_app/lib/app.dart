@@ -9,6 +9,7 @@ import 'core/routes/app_routes_navigator.dart';
 import 'core/theme/app_theme.dart';
 import 'features/guided_tour/guided_tour_controller.dart';
 import 'features/guided_tour/guided_tour_overlay.dart';
+import 'features/guided_tour/guided_tour_status_repository.dart';
 import 'features/auth/data/repositories/supabase_auth_repository.dart';
 import 'features/auth/domain/repositories/auth_repository.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
@@ -269,7 +270,11 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
         ),
         // Interactive first-time guided tour
         ChangeNotifierProvider<GuidedTourController>(
-          create: (_) => GuidedTourController(),
+          create: (_) => GuidedTourController(
+            statusRepository: SupabaseGuidedTourStatusRepository(
+              supabase.Supabase.instance.client,
+            ),
+          ),
         ),
       ],
       child: MaterialApp(

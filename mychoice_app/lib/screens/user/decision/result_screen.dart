@@ -62,6 +62,7 @@ class ResultScreen extends StatefulWidget {
     this.onSave,
     this.onTabSelected,
     this.fromHistory = false,
+    this.isTourDemo = false,
     this.restoredAnalysisNote,
   });
 
@@ -99,6 +100,11 @@ class ResultScreen extends StatefulWidget {
   /// True when the result is reopened from History. In this mode the saved
   /// result is shown as-is and the screen never saves a duplicate record.
   final bool fromHistory;
+
+  /// True when this result comes from the demo decision inside the onboarding
+  /// guide tour. Demo results are never saved, so they do not use the daily
+  /// decision quota and never appear in History or statistics.
+  final bool isTourDemo;
 
   /// Original analysis text saved with the decision, when available.
   final String? restoredAnalysisNote;
@@ -220,8 +226,23 @@ class _ResultScreenState extends State<ResultScreen> {
     );
   }
 
+  void _showTourDemoMessage() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'This is a demo decision from the guide tour. It is not saved to '
+          'History, so your daily decision quota stays available.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _save() async {
     if (saving || saved) return;
+    if (widget.isTourDemo) {
+      _showTourDemoMessage();
+      return;
+    }
 
     final navigator = Navigator.of(context);
     final created = await _persistDecision();
@@ -249,7 +270,7 @@ class _ResultScreenState extends State<ResultScreen> {
     if (saving) return;
     final navigator = Navigator.of(context);
 
-    if (widget.fromHistory) {
+    if (widget.fromHistory || widget.isTourDemo) {
       navigator.pop();
       return;
     }
@@ -439,7 +460,7 @@ class _ResultScreenState extends State<ResultScreen> {
         (sawScale ? score * 100 : score).toStringAsFixed(2);
 
     return PopScope(
-      canPop: widget.fromHistory || saved,
+      canPop: widget.fromHistory || saved || widget.isTourDemo,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         unawaited(_handleBack());

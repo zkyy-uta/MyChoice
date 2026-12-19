@@ -441,46 +441,70 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: List.generate(5, (index) {
-                                final isSelected = index < _selectedRating;
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 2),
-                                  child: IconButton(
-                                    padding: const EdgeInsets.all(4),
-                                    constraints: const BoxConstraints(
-                                      minWidth: 36,
-                                      minHeight: 36,
-                                    ),
-                                    tooltip: 'Rate ${index + 1} star',
-                                    icon: Icon(
-                                      Icons.star_rounded,
-                                      size: 30,
-                                      color: isSelected
-                                          ? const Color(0xFFC27A00)
-                                          : AppColors.grey400,
-                                    ),
-                                    onPressed: () {
-                                      setState(() {
-                                        _selectedRating = index + 1;
-                                      });
-                                    },
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.md,
+                                vertical: AppSpacing.sm,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.border),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: AppColors.shadowLight,
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
                                   ),
-                                );
-                              }),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              _selectedRating == 0
-                                  ? 'No rating yet'
-                                  : 'Rating: $_selectedRating stars',
-                              style: AppTypography.small.copyWith(
-                                color: _selectedRating == 0
-                                    ? AppColors.textSecondary
-                                    : const Color(0xFF8A5700),
-                                fontWeight: _selectedRating == 0
-                                    ? FontWeight.w400
-                                    : FontWeight.w600,
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: List.generate(5, (index) {
+                                      final isSelected = index < _selectedRating;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(right: 2),
+                                        child: IconButton(
+                                          padding: const EdgeInsets.all(4),
+                                          constraints: const BoxConstraints(
+                                            minWidth: 36,
+                                            minHeight: 36,
+                                          ),
+                                          tooltip: 'Rate ${index + 1} star',
+                                          icon: Icon(
+                                            Icons.star_rounded,
+                                            size: 30,
+                                            color: isSelected
+                                                ? const Color(0xFFC27A00)
+                                                : AppColors.grey400,
+                                          ),
+                                          onPressed: () {
+                                            setState(() {
+                                              _selectedRating = index + 1;
+                                            });
+                                          },
+                                        ),
+                                      );
+                                    }),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    _selectedRating == 0
+                                        ? 'No rating yet'
+                                        : 'Rating: $_selectedRating stars',
+                                    style: AppTypography.small.copyWith(
+                                      color: _selectedRating == 0
+                                          ? AppColors.textSecondary
+                                          : const Color(0xFF8A5700),
+                                      fontWeight: _selectedRating == 0
+                                          ? FontWeight.w400
+                                          : FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             const SizedBox(height: AppSpacing.xs),
