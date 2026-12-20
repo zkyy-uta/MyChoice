@@ -4,6 +4,90 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_colors.dart';
 
+const _catalogPlum = Color(0xFF581447);
+const _catalogPlumDark = Color(0xFF4F123F);
+const _catalogLavender = Color(0xFFE2E4F8);
+const _catalogBackground = Color(0xFFF0F3F5);
+const _catalogSurface = Color(0xFFFCFBFC);
+const _catalogBorder = Color(0xFFD8D5DF);
+
+ThemeData _catalogTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.copyWith(
+    colorScheme: theme.colorScheme.copyWith(
+      primary: _catalogPlum,
+      onPrimary: Colors.white,
+      secondary: const Color(0xFFB9682F),
+      surface: _catalogSurface,
+      onSurface: _catalogPlum,
+    ),
+    textTheme: theme.textTheme.apply(
+      bodyColor: _catalogPlum,
+      displayColor: _catalogPlum,
+    ),
+    scaffoldBackgroundColor: _catalogBackground,
+    iconTheme: theme.iconTheme.copyWith(color: _catalogPlum),
+    appBarTheme: theme.appBarTheme.copyWith(
+      foregroundColor: _catalogPlum,
+      iconTheme: const IconThemeData(color: _catalogPlum),
+      titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(
+        color: _catalogPlum,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: _catalogPlum,
+        foregroundColor: Colors.white,
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: _catalogPlum,
+        foregroundColor: Colors.white,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: _catalogPlum),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _catalogPlum,
+        side: const BorderSide(color: _catalogPlum),
+      ),
+    ),
+    checkboxTheme: theme.checkboxTheme.copyWith(
+      fillColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? _catalogPlum
+            : Colors.transparent,
+      ),
+      side: const BorderSide(color: _catalogBorder),
+    ),
+    radioTheme: theme.radioTheme.copyWith(
+      fillColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? _catalogPlum
+            : _catalogBorder,
+      ),
+    ),
+    progressIndicatorTheme: theme.progressIndicatorTheme.copyWith(
+      color: _catalogPlum,
+    ),
+    bottomSheetTheme: theme.bottomSheetTheme.copyWith(
+      backgroundColor: _catalogSurface,
+    ),
+    dialogTheme: theme.dialogTheme.copyWith(
+      backgroundColor: _catalogSurface,
+      titleTextStyle: theme.dialogTheme.titleTextStyle?.copyWith(
+        color: _catalogPlum,
+      ),
+      contentTextStyle: theme.dialogTheme.contentTextStyle?.copyWith(
+        color: AppColors.textSecondary,
+      ),
+    ),
+  );
+}
+
 /// MF-04 — add, complete, and save choices for comparison.
 class Mf04PublicHomeCatalogScreen extends StatefulWidget {
   const Mf04PublicHomeCatalogScreen({super.key, this.isPremium = false});
@@ -134,15 +218,19 @@ class _Mf04PublicHomeCatalogScreenState
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ChoiceSelectionSheet(
-        category: category,
-        maxChoices: _maxChoices,
-        otherChoiceCount: otherChoiceCount,
-        isPremium: widget.isPremium,
-        detailFields: _detailFields,
-        initialChoices: _savedChoices
-            .where((choice) => choice.category == category.name)
-            .toList(),
+      backgroundColor: _catalogSurface,
+      builder: (_) => Theme(
+        data: _catalogTheme(context),
+        child: _ChoiceSelectionSheet(
+          category: category,
+          maxChoices: _maxChoices,
+          otherChoiceCount: otherChoiceCount,
+          isPremium: widget.isPremium,
+          detailFields: _detailFields,
+          initialChoices: _savedChoices
+              .where((choice) => choice.category == category.name)
+              .toList(),
+        ),
       ),
     );
     if (selected != null && mounted) {
@@ -187,157 +275,168 @@ class _Mf04PublicHomeCatalogScreenState
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppColors.surfaceLight,
-    appBar: AppBar(
-      title: const Text('MyChoice'),
-      backgroundColor: Colors.transparent,
-    ),
-    body: Container(
-      decoration: const BoxDecoration(
-        gradient: AppColors.softGradientBackground,
+  Widget build(BuildContext context) => Theme(
+    data: _catalogTheme(context),
+    child: Scaffold(
+      backgroundColor: _catalogBackground,
+      appBar: AppBar(
+        title: const Text('MyChoice'),
+        backgroundColor: Colors.transparent,
       ),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              gradient: AppColors.backgroundGradient,
-              borderRadius: BorderRadius.circular(26),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Make a better choice',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 23,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Pilih alternatif dari katalog atau tambahkan pilihan sendiri.',
-                  style: TextStyle(color: Colors.white, height: 1.4),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  '${widget.isPremium ? 'Premium' : 'Basic'} · '
-                  'maksimal $_maxChoices pilihan',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [_catalogLavender, _catalogBackground, _catalogLavender],
           ),
-          const SizedBox(height: 24),
-          const Text(
-            'Pilih kategori',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPurple,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Tambahkan pilihan yang ingin dibandingkan.',
-            style: TextStyle(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 12),
-          ..._categories.map(
-            (category) => Card(
-              color: Colors.white,
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: AppColors.border),
+        ),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [_catalogPlum, _catalogPlumDark],
+                ),
+                borderRadius: BorderRadius.circular(26),
               ),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                leading: CircleAvatar(
-                  backgroundColor: AppColors.primary20,
-                  child: Icon(category.icon, color: AppColors.primaryDark),
-                ),
-                title: Text(
-                  category.name,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(category.description),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => _openCategory(category),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_isLoading)
-            const Center(child: CircularProgressIndicator())
-          else ...[
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Pilihan tersimpan',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Make a better choice',
                     style: TextStyle(
-                      fontSize: 20,
+                      color: Colors.white,
+                      fontSize: 23,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.textPurple,
                     ),
                   ),
-                ),
-                Text('${_savedChoices.length}/$_maxChoices'),
-              ],
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Pilih alternatif dari katalog atau tambahkan pilihan sendiri.',
+                    style: TextStyle(color: Colors.white, height: 1.4),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${widget.isPremium ? 'Premium' : 'Basic'} · '
+                    'maksimal $_maxChoices pilihan',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            if (_savedChoices.isEmpty)
-              const Text(
-                'Pilihan yang disimpan untuk dianalisis akan muncul di sini.',
-                style: TextStyle(color: AppColors.textSecondary),
-              )
-            else
-              ..._savedChoices.map(
-                (choice) => Card(
-                  color: Colors.white,
-                  elevation: 0,
-                  child: ListTile(
-                    title: Text(choice.name),
-                    subtitle: Text(
-                      '${choice.category} · ${choice.completionLabel}',
-                    ),
-                    trailing: Wrap(
-                      spacing: 0,
-                      children: [
-                        IconButton(
-                          tooltip: 'Lengkapi data',
-                          onPressed: () => _editSavedChoice(choice),
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                        IconButton(
-                          tooltip: 'Hapus pilihan',
-                          onPressed: () => _removeSavedChoice(choice),
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                      ],
-                    ),
+            const SizedBox(height: 24),
+            const Text(
+              'Pilih kategori',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: _catalogPlum,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Tambahkan pilihan yang ingin dibandingkan.',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            ..._categories.map(
+              (category) => Card(
+                color: _catalogLavender,
+                elevation: 0,
+                margin: const EdgeInsets.only(bottom: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: _catalogBorder),
+                ),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
                   ),
+                  leading: CircleAvatar(
+                    backgroundColor: Colors.white,
+                    child: Icon(category.icon, color: _catalogPlum),
+                  ),
+                  title: Text(
+                    category.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(category.description),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _openCategory(category),
                 ),
               ),
+            ),
+            const SizedBox(height: 12),
+            if (_isLoading)
+              const Center(child: CircularProgressIndicator())
+            else ...[
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Pilihan tersimpan',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: _catalogPlum,
+                      ),
+                    ),
+                  ),
+                  Text('${_savedChoices.length}/$_maxChoices'),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_savedChoices.isEmpty)
+                const Text(
+                  'Pilihan yang disimpan untuk dianalisis akan muncul di sini.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                )
+              else
+                ..._savedChoices.map(
+                  (choice) => Card(
+                    color: _catalogLavender,
+                    elevation: 0,
+                    child: ListTile(
+                      title: Text(choice.name),
+                      subtitle: Text(
+                        '${choice.category} · ${choice.completionLabel}',
+                      ),
+                      trailing: Wrap(
+                        spacing: 0,
+                        children: [
+                          IconButton(
+                            tooltip: 'Lengkapi data',
+                            onPressed: () => _editSavedChoice(choice),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Hapus pilihan',
+                            onPressed: () => _removeSavedChoice(choice),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pushNamed(context, '/login'),
+              icon: const Icon(Icons.login_rounded),
+              label: const Text('Log in'),
+            ),
           ],
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pushNamed(context, '/login'),
-            icon: const Icon(Icons.login_rounded),
-            label: const Text('Log in'),
-          ),
-        ],
+        ),
       ),
     ),
   );
@@ -370,7 +469,7 @@ class _ChoiceSelectionSheetState extends State<_ChoiceSelectionSheet> {
   Future<void> _showLimitNotice() => showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      backgroundColor: AppColors.surfaceLight,
+      backgroundColor: _catalogSurface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: Row(
         children: [
@@ -378,12 +477,12 @@ class _ChoiceSelectionSheetState extends State<_ChoiceSelectionSheet> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: AppColors.primary20,
+              color: _catalogLavender,
               borderRadius: BorderRadius.circular(14),
             ),
             child: const Icon(
               Icons.workspace_premium_rounded,
-              color: AppColors.primaryDark,
+              color: _catalogPlum,
             ),
           ),
           const SizedBox(width: 12),
@@ -391,7 +490,7 @@ class _ChoiceSelectionSheetState extends State<_ChoiceSelectionSheet> {
             child: Text(
               'Batas pilihan tercapai',
               style: TextStyle(
-                color: AppColors.textPurple,
+                color: _catalogPlum,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -413,8 +512,8 @@ class _ChoiceSelectionSheetState extends State<_ChoiceSelectionSheet> {
         if (!widget.isPremium)
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primaryGradient,
-              foregroundColor: AppColors.textWhite,
+              backgroundColor: _catalogPlum,
+              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
               ),
@@ -604,62 +703,68 @@ Future<_Choice?> _showManualChoiceDialog(
   try {
     return await showDialog<_Choice>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Tambah pilihan manual'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Nama pilihan'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: informationController,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Informasi yang kamu ketahui (opsional)',
-                  hintText: 'Tuliskan hanya informasi yang kamu berikan',
+      builder: (dialogContext) => Theme(
+        data: _catalogTheme(context),
+        child: AlertDialog(
+          title: const Text('Tambah pilihan manual'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Nama pilihan'),
                 ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Informasi kosong dapat dilengkapi atau ditandai tidak tersedia '
-                'setelah pilihan ditambahkan.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: informationController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Informasi yang kamu ketahui (opsional)',
+                    hintText: 'Tuliskan hanya informasi yang kamu berikan',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Informasi kosong dapat dilengkapi atau ditandai tidak tersedia '
+                  'setelah pilihan ditambahkan.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final name = nameController.text.trim();
+                if (name.isEmpty) return;
+                Navigator.pop(
+                  dialogContext,
+                  _Choice(
+                    id: '$category-${DateTime.now().microsecondsSinceEpoch}',
+                    name: name,
+                    category: category,
+                    details: {
+                      if (informationController.text.trim().isNotEmpty)
+                        detailFields.first: informationController.text.trim(),
+                    },
+                    unavailableFields: const {},
+                  ),
+                );
+              },
+              child: const Text('Tambah'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = nameController.text.trim();
-              if (name.isEmpty) return;
-              Navigator.pop(
-                dialogContext,
-                _Choice(
-                  id: '$category-${DateTime.now().microsecondsSinceEpoch}',
-                  name: name,
-                  category: category,
-                  details: {
-                    if (informationController.text.trim().isNotEmpty)
-                      detailFields.first: informationController.text.trim(),
-                  },
-                  unavailableFields: const {},
-                ),
-              );
-            },
-            child: const Text('Tambah'),
-          ),
-        ],
       ),
     );
   } finally {
@@ -681,66 +786,69 @@ Future<_Choice?> _showChoiceDetailsDialog(
   try {
     return await showDialog<_Choice>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text('Informasi: ${choice.name}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: detailFields.map((field) {
-                final unavailable = unavailableFields.contains(field);
-                return Column(
-                  children: [
-                    TextField(
-                      controller: controllers[field],
-                      enabled: !unavailable,
-                      decoration: InputDecoration(
-                        labelText: field,
-                        hintText: 'Isi data atau tandai tidak tersedia',
+      builder: (dialogContext) => Theme(
+        data: _catalogTheme(context),
+        child: StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: Text('Informasi: ${choice.name}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: detailFields.map((field) {
+                  final unavailable = unavailableFields.contains(field);
+                  return Column(
+                    children: [
+                      TextField(
+                        controller: controllers[field],
+                        enabled: !unavailable,
+                        decoration: InputDecoration(
+                          labelText: field,
+                          hintText: 'Isi data atau tandai tidak tersedia',
+                        ),
                       ),
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Tandai tidak tersedia'),
-                      value: unavailable,
-                      onChanged: (checked) => setDialogState(() {
-                        if (checked ?? false) {
-                          unavailableFields.add(field);
-                          controllers[field]!.clear();
-                        } else {
-                          unavailableFields.remove(field);
-                        }
-                      }),
-                    ),
-                  ],
-                );
-              }).toList(),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Tandai tidak tersedia'),
+                        value: unavailable,
+                        onChanged: (checked) => setDialogState(() {
+                          if (checked ?? false) {
+                            unavailableFields.add(field);
+                            controllers[field]!.clear();
+                          } else {
+                            unavailableFields.remove(field);
+                          }
+                        }),
+                      ),
+                    ],
+                  );
+                }).toList(),
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final details = {
+                    for (final field in detailFields)
+                      if (controllers[field]!.text.trim().isNotEmpty &&
+                          !unavailableFields.contains(field))
+                        field: controllers[field]!.text.trim(),
+                  };
+                  Navigator.pop(
+                    dialogContext,
+                    choice.copyWith(
+                      details: details,
+                      unavailableFields: unavailableFields,
+                    ),
+                  );
+                },
+                child: const Text('Simpan'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final details = {
-                  for (final field in detailFields)
-                    if (controllers[field]!.text.trim().isNotEmpty &&
-                        !unavailableFields.contains(field))
-                      field: controllers[field]!.text.trim(),
-                };
-                Navigator.pop(
-                  dialogContext,
-                  choice.copyWith(
-                    details: details,
-                    unavailableFields: unavailableFields,
-                  ),
-                );
-              },
-              child: const Text('Simpan'),
-            ),
-          ],
         ),
       ),
     );

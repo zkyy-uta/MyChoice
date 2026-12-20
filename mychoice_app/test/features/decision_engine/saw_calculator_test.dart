@@ -386,7 +386,7 @@ void main() {
         Criterion(
           id: 'c1',
           name: 'Factor',
-          type: CriterionType.cost,
+          type: CriterionType.benefit,
           source: 'suggested',
         ),
       ];
@@ -414,6 +414,163 @@ void main() {
 
       expect(result.ranking.length, 2);
       expect(result.ranking[0].compositeScore.isFinite, true);
+    });
+
+    test('Zero cost is normalized as the best cost value', () {
+      final alternatives = [
+        Alternative(id: 'free', name: 'Free', source: 'custom'),
+        Alternative(id: 'paid', name: 'Paid', source: 'custom'),
+      ];
+      final criterion = Criterion(
+        id: 'price',
+        name: 'Price',
+        type: CriterionType.cost,
+        source: 'custom',
+      );
+      final matrix = DecisionMatrix(
+        alternatives: alternatives,
+        criteria: [criterion],
+        values: {
+          'free': {'price': 0},
+          'paid': {'price': 20},
+        },
+      );
+      final result = SAWCalculator.calculate(
+        matrix: matrix,
+        criteriaMap: {'price': criterion},
+        weights: {'price': 100},
+      );
+
+      expect(result.ranking.first.alternative.id, 'free');
+      expect(result.breakdown['free']!.criteria['price']!.normalized, 1);
+      expect(result.breakdown['paid']!.criteria['price']!.normalized, 0);
+    });
+
+    test('Ranks using full precision before display rounding', () {
+      final alternatives = [
+        Alternative(id: 'lower', name: 'Lower', source: 'custom'),
+        Alternative(id: 'higher', name: 'Higher', source: 'custom'),
+      ];
+      final criterion = Criterion(
+        id: 'quality',
+        name: 'Quality',
+        type: CriterionType.benefit,
+        source: 'custom',
+      );
+      final matrix = DecisionMatrix(
+        alternatives: alternatives,
+        criteria: [criterion],
+        values: {
+          'lower': {'quality': 9999.9},
+          'higher': {'quality': 10000},
+        },
+      );
+      final result = SAWCalculator.calculate(
+        matrix: matrix,
+        criteriaMap: {'quality': criterion},
+        weights: {'quality': 100},
+      );
+
+      expect(result.ranking.first.alternative.id, 'higher');
+      expect(result.ranking.last.compositeScore, closeTo(99.999, 0.0001));
+    });
+
+    test('Rejects invalid weights and non-finite matrix values', () {
+      final alternatives = [
+        Alternative(id: 'a1', name: 'Option A', source: 'custom'),
+        Alternative(id: 'a2', name: 'Option B', source: 'custom'),
+      ];
+      final criterion = Criterion(
+        id: 'quality',
+        name: 'Quality',
+        type: CriterionType.benefit,
+        source: 'custom',
+      );
+      final matrix = DecisionMatrix(
+        alternatives: alternatives,
+        criteria: [criterion],
+        values: {
+          'a1': {'quality': 1},
+          'a2': {'quality': double.infinity},
+        },
+      );
+      final criteriaMap = {'quality': criterion};
+
+      expect(
+        () => SAWCalculator.calculate(
+          matrix: matrix,
+          criteriaMap: criteriaMap,
+          weights: {'quality': 100},
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+      expect(
+        () => SAWCalculator.calculate(
+          matrix: matrix,
+          criteriaMap: criteriaMap,
+          weights: {'quality': 80},
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+    });
+
+    test('Builds explanation from calculated SAW evidence', () {
+      final alternatives = [
+        Alternative(id: 'a1', name: 'Balanced', source: 'custom'),
+        Alternative(id: 'a2', name: 'Premium', source: 'custom'),
+      ];
+      final criteria = [
+        Criterion(
+          id: 'price',
+          name: 'Price',
+          type: CriterionType.cost,
+          source: 'custom',
+        ),
+        Criterion(
+          id: 'quality',
+          name: 'Quality',
+          type: CriterionType.benefit,
+          source: 'custom',
+        ),
+      ];
+      final matrix = DecisionMatrix(
+        alternatives: alternatives,
+        criteria: criteria,
+        values: {
+          'a1': {'price': 50, 'quality': 5},
+          'a2': {'price': 100, 'quality': 9},
+        },
+      );
+      final result = SAWCalculator.calculate(
+        matrix: matrix,
+        criteriaMap: {
+          for (final criterion in criteria) criterion.id: criterion,
+        },
+        weights: {'price': 50, 'quality': 50},
+      );
+
+      final topExplanation = result.explanations['a1']!;
+      final lowerExplanation = result.explanations['a2']!;
+
+      expect(topExplanation.rank, 1);
+      expect(topExplanation.score, result.ranking.first.compositeScore);
+      expect(topExplanation.strengths.map((item) => item.criterionName), [
+        'Price',
+      ]);
+      expect(topExplanation.weaknesses.map((item) => item.criterionName), [
+        'Quality',
+      ]);
+      expect(topExplanation.factors.first.rawValue, 50);
+      expect(lowerExplanation.rank, 2);
+      expect(
+        lowerExplanation.scoreGapFromTop,
+        closeTo(
+          result.ranking.first.compositeScore -
+              result.ranking[1].compositeScore,
+          0.001,
+        ),
+      );
+      expect(lowerExplanation.summary, contains('Quality'));
     });
 
     // **Performance: Large matrix (10 alts × 8 criteria)**

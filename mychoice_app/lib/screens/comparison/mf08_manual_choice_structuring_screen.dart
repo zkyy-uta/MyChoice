@@ -2,6 +2,55 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 
+const _comparisonPlum = Color(0xFF581447);
+const _comparisonLavender = Color(0xFFE2E4F8);
+const _comparisonBackground = Color(0xFFF0F3F5);
+const _comparisonBorder = Color(0xFFD8D5DF);
+
+ThemeData _comparisonTheme(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.copyWith(
+    colorScheme: theme.colorScheme.copyWith(
+      primary: _comparisonPlum,
+      onPrimary: Colors.white,
+      secondary: const Color(0xFFB9682F),
+      surface: const Color(0xFFFCFBFC),
+      onSurface: _comparisonPlum,
+    ),
+    textTheme: theme.textTheme.apply(
+      bodyColor: _comparisonPlum,
+      displayColor: _comparisonPlum,
+    ),
+    scaffoldBackgroundColor: _comparisonBackground,
+    iconTheme: theme.iconTheme.copyWith(color: _comparisonPlum),
+    appBarTheme: theme.appBarTheme.copyWith(
+      foregroundColor: _comparisonPlum,
+      iconTheme: const IconThemeData(color: _comparisonPlum),
+      titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(
+        color: _comparisonPlum,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: _comparisonPlum,
+        foregroundColor: Colors.white,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: _comparisonPlum),
+    ),
+    dialogTheme: theme.dialogTheme.copyWith(
+      backgroundColor: const Color(0xFFFCFBFC),
+      titleTextStyle: theme.dialogTheme.titleTextStyle?.copyWith(
+        color: _comparisonPlum,
+      ),
+      contentTextStyle: theme.dialogTheme.contentTextStyle?.copyWith(
+        color: AppColors.textSecondary,
+      ),
+    ),
+  );
+}
+
 /// MF-08 — side-by-side comparison of analyzed choices.
 class Mf08ComparisonScreen extends StatelessWidget {
   const Mf08ComparisonScreen({
@@ -40,74 +89,81 @@ class Mf08ComparisonScreen extends StatelessWidget {
     final ranked = _rankedChoices;
     final criteria = _criteria;
 
-    return Scaffold(
-      backgroundColor: AppColors.surfaceLight,
-      appBar: AppBar(
-        title: const Text('Comparison'),
-        centerTitle: true,
-        backgroundColor: Colors.transparent,
-        foregroundColor: AppColors.textPurple,
-        elevation: 0,
-      ),
-      body: choices.length < 2
-          ? const _ComparisonEmptyState()
-          : Container(
-              decoration: const BoxDecoration(
-                gradient: AppColors.softGradientBackground,
-              ),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        _categoryIcon,
-                        size: 18,
-                        color: AppColors.textPrimary,
-                      ),
-                      const SizedBox(width: 7),
-                      Text(
-                        subcategory,
-                        style: const TextStyle(
-                          color: AppColors.textPurple,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+    return Theme(
+      data: _comparisonTheme(context),
+      child: Scaffold(
+        backgroundColor: _comparisonBackground,
+        appBar: AppBar(
+          title: const Text('Comparison'),
+          centerTitle: true,
+          backgroundColor: Colors.transparent,
+          foregroundColor: _comparisonPlum,
+          elevation: 0,
+        ),
+        body: choices.length < 2
+            ? const _ComparisonEmptyState()
+            : Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      _comparisonLavender,
+                      _comparisonBackground,
+                      _comparisonLavender,
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    'Comparing ${choices.length} options',
-                    style: const TextStyle(
-                      color: AppColors.textPurple,
-                      fontSize: 16,
+                ),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                  children: [
+                    Row(
+                      children: [
+                        Icon(_categoryIcon, size: 18, color: _comparisonPlum),
+                        const SizedBox(width: 7),
+                        Text(
+                          subcategory,
+                          style: const TextStyle(
+                            color: _comparisonPlum,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Divider(height: 1, color: AppColors.grey400),
-                  const SizedBox(height: 18),
-                  _buildComparisonTable(criteria),
-                  const SizedBox(height: 25),
-                  _buildWeights(criteria),
-                  const SizedBox(height: 22),
-                  _buildFinalScores(ranked),
-                  const SizedBox(height: 22),
-                  FilledButton(
-                    onPressed: () =>
-                        _showCalculation(context, criteria, ranked),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.textPurple,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(28),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Comparing ${choices.length} options',
+                      style: const TextStyle(
+                        color: _comparisonPlum,
+                        fontSize: 16,
                       ),
                     ),
-                    child: const Text('View Calculation'),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    const Divider(height: 1, color: _comparisonBorder),
+                    const SizedBox(height: 18),
+                    _buildComparisonTable(criteria),
+                    const SizedBox(height: 25),
+                    _buildWeights(criteria),
+                    const SizedBox(height: 22),
+                    _buildFinalScores(ranked),
+                    const SizedBox(height: 22),
+                    FilledButton(
+                      onPressed: () =>
+                          _showCalculation(context, criteria, ranked),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _comparisonPlum,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(28),
+                        ),
+                      ),
+                      child: const Text('View Calculation'),
+                    ),
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 
@@ -119,10 +175,10 @@ class Mf08ComparisonScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(23),
-        border: Border.all(color: AppColors.grey200),
+        border: Border.all(color: _comparisonBorder),
         boxShadow: [
           BoxShadow(
-            color: AppColors.textPurple.withValues(alpha: 0.12),
+            color: _comparisonPlum.withValues(alpha: 0.12),
             blurRadius: 12,
             offset: const Offset(0, 5),
           ),
@@ -177,16 +233,16 @@ class Mf08ComparisonScreen extends StatelessWidget {
     bool isFinal = false,
   }) {
     final color = isHeader || isFinal
-        ? AppColors.textPurple
+        ? _comparisonPlum
         : AppColors.textSecondary;
     return Container(
       constraints: const BoxConstraints(minHeight: 31),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
       decoration: BoxDecoration(
-        color: isFinal ? AppColors.primary20 : Colors.transparent,
+        color: isFinal ? _comparisonLavender : Colors.transparent,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.grey200,
+            color: _comparisonBorder,
             width: isFinal ? 0 : 0.7,
           ),
         ),
@@ -246,7 +302,7 @@ class Mf08ComparisonScreen extends StatelessWidget {
                   child: Text(
                     criterion,
                     style: const TextStyle(
-                      color: AppColors.textPurple,
+                      color: _comparisonPlum,
                       fontSize: 13,
                     ),
                   ),
@@ -254,7 +310,7 @@ class Mf08ComparisonScreen extends StatelessWidget {
                 Text(
                   '${_weightFor(criterion).toStringAsFixed(0)}%',
                   style: const TextStyle(
-                    color: AppColors.textPurple,
+                    color: _comparisonPlum,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
@@ -272,7 +328,7 @@ class Mf08ComparisonScreen extends StatelessWidget {
       const Text(
         'Final Score',
         style: TextStyle(
-          color: AppColors.textPurple,
+          color: _comparisonPlum,
           fontSize: 16,
           fontWeight: FontWeight.bold,
         ),
@@ -288,17 +344,14 @@ class Mf08ComparisonScreen extends StatelessWidget {
                   '${index == 0 ? '🏅 ' : ''}${ranked[index].name}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.textPurple,
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(color: _comparisonPlum, fontSize: 12),
                 ),
               ),
               const SizedBox(width: 10),
               Text(
                 ranked[index].finalScore.toStringAsFixed(2),
                 style: const TextStyle(
-                  color: AppColors.textPurple,
+                  color: _comparisonPlum,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -345,11 +398,11 @@ class Mf08ComparisonScreen extends StatelessWidget {
   ) => showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      backgroundColor: AppColors.surfaceLight,
+      backgroundColor: const Color(0xFFFCFBFC),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: const Text(
         'Perhitungan skor',
-        style: TextStyle(color: AppColors.textPurple),
+        style: TextStyle(color: _comparisonPlum),
       ),
       content: SizedBox(
         width: 360,
@@ -367,7 +420,7 @@ class Mf08ComparisonScreen extends StatelessWidget {
                 Text(
                   choice.name,
                   style: const TextStyle(
-                    color: AppColors.textPurple,
+                    color: _comparisonPlum,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -390,7 +443,7 @@ class Mf08ComparisonScreen extends StatelessWidget {
                             choice.criteriaContributions[criterion]!
                                 .toStringAsFixed(4),
                             style: const TextStyle(
-                              color: AppColors.textPurple,
+                              color: _comparisonPlum,
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
@@ -403,7 +456,7 @@ class Mf08ComparisonScreen extends StatelessWidget {
                   child: Text(
                     'Total ${choice.finalScore.toStringAsFixed(4)}',
                     style: const TextStyle(
-                      color: AppColors.textPurple,
+                      color: _comparisonPlum,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -415,6 +468,7 @@ class Mf08ComparisonScreen extends StatelessWidget {
       ),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(foregroundColor: _comparisonPlum),
           onPressed: () => Navigator.pop(dialogContext),
           child: const Text('Tutup'),
         ),

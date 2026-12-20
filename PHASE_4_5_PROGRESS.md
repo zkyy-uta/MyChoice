@@ -214,6 +214,16 @@ Once decision creation workflow is complete:
 - What-if simulation (adjust weights, see new ranking)
 - AI explanations (natural language results)
 
+### Revised Project Tasks
+
+| No. | Task | Priority / Duration | Owner |
+|---|---|---|---|
+| 6 | Menyepakati aturan bisnis SAW, validasi bobot 100%, serta Benefit/Cost | High / 1 hari | Belum ditentukan |
+| 7 | Menyusun skenario uji dasar untuk autentikasi, keputusan, katalog, dan perhitungan | Medium / 1 hari | Belum ditentukan |
+| 8 | Implementasi validasi bobot 100%, normalisasi Benefit/Cost, dan skor preferensi SAW | High / 3 hari | Ghifarry Ramadhan Mahendra |
+| 9 | Implementasi proses/API ranking dan perbandingan alternatif | High / 2 hari | Ghifarry Ramadhan Mahendra |
+| 10 | Implementasi layanan What-If untuk menghitung ulang simulasi tanpa mengubah keputusan asli | Medium / 2 hari | Ghifarry Ramadhan Mahendra |
+
 **Phases 8-11**: Final Features
 - Decision history & persistence
 - Profile & settings
