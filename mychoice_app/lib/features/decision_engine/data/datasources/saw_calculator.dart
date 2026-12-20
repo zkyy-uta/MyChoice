@@ -27,10 +27,17 @@ class SAWCalculator {
     if (!matrix.isComplete()) {
       throw ArgumentError('Decision matrix contains missing values');
     }
+    if (matrix.alternatives.map((alt) => alt.id).toSet().length !=
+        matrix.alternatives.length) {
+      throw ArgumentError('Alternative IDs must be unique');
+    }
 
     final criterionIds = matrix.criteria
         .map((criterion) => criterion.id)
         .toSet();
+    if (criterionIds.length != matrix.criteria.length) {
+      throw ArgumentError('Criterion IDs must be unique');
+    }
     for (final criterion in matrix.criteria) {
       if (!criteriaMap.containsKey(criterion.id)) {
         throw ArgumentError('Missing definition for criterion ${criterion.id}');

@@ -113,6 +113,16 @@ void main() {
         // Assert
         expect(result.isValid, true);
       });
+
+      test('should reject negative, over-100, and non-finite weights', () {
+        expect(
+          useCase({'criterion1': -10.0, 'criterion2': 110.0}).isValid,
+          false,
+        );
+        expect(useCase({'criterion1': 120.0}).isValid, false);
+        expect(useCase({'criterion1': double.nan}).isValid, false);
+        expect(useCase({'criterion1': double.infinity}).isValid, false);
+      });
     });
 
     group('isValid()', () {

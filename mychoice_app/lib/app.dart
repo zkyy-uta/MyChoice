@@ -8,6 +8,7 @@ import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/category_selection/data/datasources/category_datasource.dart';
 import 'features/category_selection/data/repositories/category_repository_impl.dart';
 import 'features/category_selection/presentation/providers/category_provider.dart';
+import 'features/comparison/domain/usecases/compare_alternatives_usecase.dart';
 import 'features/comparison/presentation/providers/comparison_provider.dart';
 import 'features/comparison/presentation/screens/comparison_screen.dart';
 import 'features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
@@ -90,7 +91,11 @@ class MyChoiceApp extends StatelessWidget {
         ),
         // Phase 7: Comparison Provider
         ChangeNotifierProvider<ComparisonProvider>(
-          create: (_) => ComparisonProvider(),
+          create: (context) => ComparisonProvider(
+            compareAlternativesUseCase: CompareAlternativesUseCase(
+              repository: context.read<DecisionEngineRepositoryImpl>(),
+            ),
+          ),
         ),
       ],
       child: MaterialApp(
