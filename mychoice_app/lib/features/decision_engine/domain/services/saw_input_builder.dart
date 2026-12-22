@@ -162,14 +162,16 @@ class SawInputBuilder {
     Map<String, String>? specs,
     double? catalogPrice,
   }) {
+    final normalizedName = criterion.trim().toLowerCase();
+    final isPrice = normalizedName == 'price' || normalizedName == 'harga';
+    // For Price the catalog `harga` column is the current price, so it wins
+    // over any price text that may still sit in old specifications.
+    if (isPrice && catalogPrice != null && catalogPrice > 0) {
+      return catalogPrice;
+    }
     final raw = _findSpec(specs, criterion);
     final value = _parseValue(criterion, raw);
     if (value != null && value > 0) return value;
-    final normalizedName = criterion.trim().toLowerCase();
-    if (normalizedName == 'price' || normalizedName == 'harga') {
-      final price = catalogPrice;
-      if (price != null && price > 0) return price;
-    }
     return null;
   }
 

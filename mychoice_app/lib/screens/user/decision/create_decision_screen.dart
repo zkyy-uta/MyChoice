@@ -727,20 +727,29 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     };
     final scorable = [
       for (final label in labels)
-        if (options.any(
-          (option) =>
-              SawInputBuilder.parseCriterionValue(
-                criterion: label,
-                specs: specs[option],
-                catalogPrice: _catalogItemFor(option)?.harga,
-              ) !=
-              null,
-        ))
+        if (_isPriceCriterion(label) ||
+            options.any(
+              (option) =>
+                  SawInputBuilder.parseCriterionValue(
+                    criterion: label,
+                    specs: specs[option],
+                    catalogPrice: _catalogItemFor(option)?.harga,
+                  ) !=
+                  null,
+            ))
           label,
     ];
     // Keep the full list when nothing can be scored; an empty list would stop
     // the user from building a decision at all.
     return scorable.isEmpty ? labels : scorable;
+  }
+
+  /// `true` for the price criterion. Price is always scored from the
+  /// `catalog_options.harga` column, so it stays in the default list even
+  /// before the catalog rows load. The user never has to add `Price` by hand.
+  bool _isPriceCriterion(String label) {
+    final normalized = label.trim().toLowerCase();
+    return normalized == 'price' || normalized == 'harga';
   }
 
   /// Removes criteria that cannot be scored once the catalog options load.
@@ -1635,8 +1644,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   /// Spesifikasi opsi dari katalog (Supabase) dan data bawaan aplikasi.
+  /// Data katalog selalu menang atas data bawaan, termasuk harga; data bawaan
+  /// hanya mengisi atribut yang tidak ada di katalog.
   Map<String, String> _specsForOption(String name) {
-    final specs = <String, String>{...?_optionSpecs[name]};
+    final specs = <String, String>{};
     final item = _catalogItemFor(name);
     if (item != null) {
       // Also index every value under its criterion label, so `Battery life`
@@ -1646,13 +1657,45 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         if (key == null || key.isEmpty) continue;
         final value = item.atribut[key]?.toString().trim() ?? '';
         if (value.isEmpty) continue;
-        specs.putIfAbsent(criterion.name, () => value);
+        _putSpec(specs, criterion.name, value);
       }
       for (final entry in item.atribut.entries) {
-        specs.putIfAbsent(entry.key, () => entry.value.toString());
+        final value = entry.value.toString().trim();
+        if (value.isEmpty) continue;
+        _putSpec(specs, entry.key, value);
+      }
+      // The `harga` column is the current price, so it replaces any price text
+      // stored in attributes or in the bundled catalog.
+      final price = item.harga;
+      if (price != null && price > 0) {
+        _putSpec(specs, 'Price', _formatCatalogPrice(item));
+      }
+    }
+    final bundled = _optionSpecs[name];
+    if (bundled != null) {
+      for (final entry in bundled.entries) {
+        if (_hasSpec(specs, entry.key)) continue;
+        specs[entry.key] = entry.value;
       }
     }
     return specs;
+  }
+
+  /// Stores [value] under [key] and removes older entries with the same
+  /// normalized key, so `Price` and `price` never appear together.
+  void _putSpec(Map<String, String> specs, String key, String value) {
+    final normalized = SawInputBuilder.criterionId(key);
+    specs.removeWhere(
+      (existing, _) => SawInputBuilder.criterionId(existing) == normalized,
+    );
+    specs[key] = value;
+  }
+
+  bool _hasSpec(Map<String, String> specs, String key) {
+    final normalized = SawInputBuilder.criterionId(key);
+    return specs.keys.any(
+      (existing) => SawInputBuilder.criterionId(existing) == normalized,
+    );
   }
 
   /// Cost/benefit direction of the selected criteria, taken from the

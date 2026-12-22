@@ -15,7 +15,6 @@
             "Display": "13.4\" OLED (1920x1200)",
             "Battery": "52Wh (9-11 hours)",
             "Weight": "1.2 kg",
-            "Price": "Rp 20.784.000",
             "GPU": "Intel Iris Xe"
           }
         },
@@ -31,7 +30,6 @@
             "Display": "15.6\" IPS (1920x1080)",
             "Battery": "52.5Wh (7-8 hours)",
             "Weight": "1.75 kg",
-            "Price": "Rp 10.384.000",
             "GPU": "AMD Radeon Graphics"
           }
         },
@@ -47,7 +45,6 @@
             "Display": "14\" OLED (2880x1800)",
             "Battery": "63Wh (12+ hours)",
             "Weight": "1.19 kg",
-            "Price": "Rp 25.584.000",
             "GPU": "Intel Iris Xe"
           }
         },
@@ -63,7 +60,6 @@
             "Display": "15.6\" IPS (1920x1080)",
             "Battery": "42Wh (8 hours)",
             "Weight": "1.8 kg",
-            "Price": "Rp 7.984.000",
             "GPU": "AMD Radeon Graphics"
           }
         },
@@ -79,7 +75,6 @@
             "Display": "14.2\" Liquid Retina XDR",
             "Battery": "17 hours",
             "Weight": "1.6 kg",
-            "Price": "Rp 31.984.000",
             "GPU": "18-core GPU"
           }
         },
@@ -95,7 +90,6 @@
             "Display": "15.6\" IPS (1920x1080)",
             "Battery": "50Wh (8-9 hours)",
             "Weight": "1.9 kg",
-            "Price": "Rp 8.784.000",
             "GPU": "Intel UHD Graphics"
           }
         },
@@ -111,7 +105,6 @@
             "Display": "16\" IPS (2560x1600, 240Hz)",
             "Battery": "80Wh (6 hours gaming)",
             "Weight": "2.2 kg",
-            "Price": "Rp 35.184.000",
             "GPU": "NVIDIA RTX 4070"
           }
         },
@@ -127,7 +120,6 @@
             "Display": "16\" IPS (1920x1200, 60Hz)",
             "Battery": "70Wh (9-10 hours)",
             "Weight": "1.88 kg",
-            "Price": "Rp 11.184.000",
             "GPU": "AMD Radeon Graphics"
           }
         },
@@ -143,7 +135,6 @@
             "Display": "14\" IPS (1920x1080, 60Hz)",
             "Battery": "57Wh (8-9 hours)",
             "Weight": "1.46 kg",
-            "Price": "Rp 9.584.000",
             "GPU": "AMD Radeon Graphics"
           }
         },
@@ -159,7 +150,6 @@
             "Display": "14\" IPS (2560x1600, 90Hz)",
             "Battery": "56Wh (up to 13 hours)",
             "Weight": "1.35 kg",
-            "Price": "Rp 15.984.000",
             "GPU": "Intel Iris Xe"
           }
         },
@@ -175,7 +165,6 @@
             "Display": "13.3\" OLED Touch (1920x1200)",
             "Battery": "66Wh (10+ hours)",
             "Weight": "1.35 kg",
-            "Price": "Rp 14.384.000",
             "GPU": "AMD Radeon Graphics"
           }
         },
@@ -191,7 +180,6 @@
             "Display": "16\" QHD+ IPS (2560x1600, 165Hz)",
             "Battery": "99.9Wh (up to 12 hours)",
             "Weight": "1.7 kg",
-            "Price": "Rp 23.984.000",
             "GPU": "NVIDIA RTX 4060"
           }
         },
@@ -207,7 +195,6 @@
             "Display": "16\" IPS (1920x1200, 60Hz)",
             "Battery": "60Wh (up to 10 hours)",
             "Weight": "1.7 kg",
-            "Price": "Rp 11.984.000",
             "GPU": "Intel UHD Graphics"
           }
         }
@@ -228,7 +215,6 @@
             "Display": "6.1\" Super Retina XDR OLED",
             "Battery": "3,274 mAh (up to 29 hours)",
             "Weight": "187g",
-            "Price": "Rp 15.984.000",
             "Camera": "48MP Main, 12MP Ultra Wide, 12MP Telephoto"
           }
         },
@@ -244,7 +230,6 @@
             "Display": "6.8\" Dynamic AMOLED (120Hz)",
             "Battery": "5,000 mAh (up to 30 hours)",
             "Weight": "218g",
-            "Price": "Rp 20.784.000",
             "Camera": "200MP Main, 50MP Ultra Wide, 10MP Telephoto 3x, 10MP Telephoto 5x"
           }
         },
@@ -260,7 +245,6 @@
             "Display": "6.2\" OLED (120Hz)",
             "Battery": "4,700 mAh (up to 24 hours)",
             "Weight": "187g",
-            "Price": "Rp 12.784.000",
             "Camera": "50MP Main, 12MP Ultra Wide, 8MP Telephoto"
           }
         },
@@ -276,7 +260,6 @@
             "Display": "6.7\" Fluid AMOLED (120Hz)",
             "Battery": "5,400 mAh (up to 50 hours)",
             "Weight": "220g",
-            "Price": "Rp 12.784.000",
             "Camera": "50MP Main (f/1.6), 48MP Ultra Wide, 8MP Telephoto 3x"
           }
         },
@@ -292,7 +275,6 @@
             "Display": "6.36\" AMOLED (120Hz)",
             "Battery": "4,610 mAh (up to 24 hours)",
             "Weight": "181g",
-            "Price": "Rp 11.184.000",
             "Camera": "50MP Main (Leica), 50MP Ultra Wide, 50MP Telephoto 3.2x"
           }
         },
@@ -308,7 +290,6 @@
             "Display": "6.67\" AMOLED (120Hz)",
             "Battery": "5,110 mAh (up to 40 hours)",
             "Weight": "218g",
-            "Price": "Rp 6.384.000",
             "Camera": "50MP Main (OIS), 8MP Ultra Wide, 2MP Macro"
           }
         },
@@ -324,7 +305,6 @@
             "Display": "6.1\" Dynamic AMOLED 2X (120Hz)",
             "Battery": "4,000 mAh (up to 22 hours)",
             "Weight": "168g",
-            "Price": "Rp 12.784.000",
             "Camera": "50MP Main, 12MP Ultra Wide, 10MP Telephoto 3x"
           }
         },
@@ -340,7 +320,6 @@
             "Display": "6.73\" LTPO AMOLED (120Hz)",
             "Battery": "4,880 mAh (90W wired, 50W wireless)",
             "Weight": "223g",
-            "Price": "Rp 14.384.000",
             "Camera": "50MP Leica Main, 50MP Ultra Wide, 50MP Periscope 5x"
           }
         },
@@ -356,7 +335,6 @@
             "Display": "6.74\" LTPO3 AMOLED (120Hz)",
             "Battery": "5,000 mAh (100W wired)",
             "Weight": "209g",
-            "Price": "Rp 11.984.000",
             "Camera": "50MP Main (Hasselblad), 64MP Periscope, 50MP Ultra Wide"
           }
         },
@@ -372,7 +350,6 @@
             "Display": "6.78\" LTPO AMOLED (120Hz)",
             "Battery": "5,400 mAh (100W wired, 50W wireless)",
             "Weight": "225g",
-            "Price": "Rp 13.584.000",
             "Camera": "50MP ZEISS Main, 50MP Periscope 5x, 50MP Ultra Wide"
           }
         },
@@ -388,7 +365,6 @@
             "Display": "6.78\" LTPO AMOLED (144Hz)",
             "Battery": "5,400 mAh (100W wired)",
             "Weight": "221g",
-            "Price": "Rp 9.584.000",
             "Camera": "50MP Sony Main, 50MP Periscope 3x, 8MP Ultra Wide"
           }
         },
@@ -404,7 +380,6 @@
             "Display": "6.6\" Super AMOLED (120Hz)",
             "Battery": "5,000 mAh (25W wired)",
             "Weight": "213g",
-            "Price": "Rp 7.184.000",
             "Camera": "50MP OIS Main, 12MP Ultra Wide, 5MP Macro"
           }
         },
@@ -420,7 +395,6 @@
             "Display": "6.1\" Super Retina XDR OLED",
             "Battery": "3,349 mAh (up to 20 hours video)",
             "Weight": "171g",
-            "Price": "Rp 12.784.000",
             "Camera": "48MP Main, 12MP Ultra Wide"
           }
         }
@@ -441,7 +415,6 @@
             "Display": "12.9\" Liquid Retina XDR",
             "Battery": "10,308 mAh (10 hours)",
             "Weight": "682g",
-            "Price": "Rp 17.584.000",
             "Connectivity": "WiFi 6E + 5G optional"
           }
         },
@@ -457,7 +430,6 @@
             "Display": "14.6\" Dynamic AMOLED (120Hz)",
             "Battery": "11,200 mAh (up to 18 hours)",
             "Weight": "732g",
-            "Price": "Rp 19.184.000",
             "Connectivity": "WiFi 6E + 5G optional"
           }
         },
@@ -473,7 +445,6 @@
             "Display": "11.5\" OLED (90Hz)",
             "Battery": "10,100 mAh (up to 16 hours)",
             "Weight": "485g",
-            "Price": "Rp 7.984.000",
             "Connectivity": "WiFi 6 + 5G optional"
           }
         },
@@ -489,7 +460,6 @@
             "Display": "13\" PixelSense Touch (2880x1920)",
             "Battery": "50Wh (up to 19 hours)",
             "Weight": "879g",
-            "Price": "Rp 20.784.000",
             "Connectivity": "WiFi 6 + optional 5G"
           }
         },
@@ -505,7 +475,6 @@
             "Display": "11\" Liquid Retina",
             "Battery": "7,134 mAh (10 hours)",
             "Weight": "481g",
-            "Price": "Rp 9.584.000",
             "Connectivity": "WiFi 6E + 5G optional"
           }
         },
@@ -521,7 +490,6 @@
             "Display": "12.4\" TFT LCD (90Hz)",
             "Battery": "10,000 mAh (up to 14 hours)",
             "Weight": "507g",
-            "Price": "Rp 4.784.000",
             "Connectivity": "WiFi 5 + optional LTE"
           }
         },
@@ -537,7 +505,6 @@
             "Display": "11\" Ultra Retina XDR OLED",
             "Battery": "7,272 mAh (10 hours)",
             "Weight": "444g",
-            "Price": "Rp 15.984.000",
             "Connectivity": "WiFi 6E + 5G"
           }
         },
@@ -553,7 +520,6 @@
             "Display": "11\" Dynamic AMOLED 2X (120Hz)",
             "Battery": "8,400 mAh (up to 15 hours)",
             "Weight": "498g",
-            "Price": "Rp 12.784.000",
             "Connectivity": "WiFi 6E + 5G optional"
           }
         },
@@ -569,7 +535,6 @@
             "Display": "11\" IPS LCD (2880x1800, 144Hz)",
             "Battery": "8,600 mAh (67W wired)",
             "Weight": "490g",
-            "Price": "Rp 8.784.000",
             "Connectivity": "WiFi 6E"
           }
         },
@@ -585,7 +550,6 @@
             "Display": "11.61\" LCD (2800x2000, 144Hz)",
             "Battery": "9,510 mAh (67W wired)",
             "Weight": "552g",
-            "Price": "Rp 7.984.000",
             "Connectivity": "WiFi 6"
           }
         },
@@ -601,7 +565,6 @@
             "Display": "12.6\" AMOLED (2560x1600, 120Hz)",
             "Battery": "10,200 mAh (45W wired)",
             "Weight": "565g",
-            "Price": "Rp 9.584.000",
             "Connectivity": "WiFi 6 + optional 5G"
           }
         },
@@ -617,7 +580,6 @@
             "Display": "11\" IPS (2560x1600, 120Hz)",
             "Battery": "7,250 mAh (66W wired)",
             "Weight": "449g",
-            "Price": "Rp 10.384.000",
             "Connectivity": "WiFi 6"
           }
         }
@@ -637,7 +599,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "5ms",
             "HDR": "Yes (HDR10)",
-            "Price": "Rp 47.984.000",
             "Color Gamut": "98.5% DCI-P3",
             "Ports": "2x Thunderbolt 3, USB-C, DisplayPort"
           }
@@ -653,7 +614,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "5ms",
             "HDR": "Yes",
-            "Price": "Rp 12.784.000",
             "Color Gamut": "99.5% Adobe RGB",
             "Ports": "2x DisplayPort, 2x HDMI, USB-C"
           }
@@ -669,7 +629,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "5ms",
             "HDR": "No",
-            "Price": "Rp 7.984.000",
             "Color Gamut": "99% Adobe RGB",
             "Ports": "DisplayPort, 2x HDMI, USB 3.0 Hub"
           }
@@ -685,7 +644,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "5ms",
             "HDR": "Yes",
-            "Price": "Rp 9.584.000",
             "Color Gamut": "100% sRGB",
             "Ports": "DisplayPort, HDMI, USB 3.1 Hub, USB-C"
           }
@@ -701,7 +659,6 @@
             "Refresh Rate": "165Hz",
             "Response Time": "1ms",
             "HDR": "Yes",
-            "Price": "Rp 6.384.000",
             "Color Gamut": "98.5% DCI-P3",
             "Ports": "2x DisplayPort, HDMI, USB 3.0 Hub"
           }
@@ -717,7 +674,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "8ms",
             "HDR": "Yes",
-            "Price": "Rp 11.184.000",
             "Features": "Smart Hub, Streaming Apps",
             "Ports": "HDMI 2.1, DisplayPort, USB-C, Speakers Built-in"
           }
@@ -733,7 +689,6 @@
             "Refresh Rate": "160Hz",
             "Response Time": "1ms",
             "HDR": "Yes (HDR600)",
-            "Price": "Rp 12.784.000",
             "Color Gamut": "98% DCI-P3",
             "Ports": "2x DisplayPort 1.4, HDMI 2.1, USB-A Hub"
           }
@@ -749,7 +704,6 @@
             "Refresh Rate": "240Hz",
             "Response Time": "1ms",
             "HDR": "Yes (HDR600)",
-            "Price": "Rp 9.584.000",
             "Color Gamut": "95% DCI-P3",
             "Ports": "DisplayPort 1.4, 2x HDMI 2.0, USB Hub"
           }
@@ -765,7 +719,6 @@
             "Refresh Rate": "144Hz",
             "Response Time": "1ms",
             "HDR": "Yes (HDR1000)",
-            "Price": "Rp 14.384.000",
             "Color Gamut": "90% DCI-P3",
             "Ports": "DisplayPort 1.4, HDMI 2.1, USB-A Hub"
           }
@@ -781,7 +734,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "5ms",
             "HDR": "Yes",
-            "Price": "Rp 10.384.000",
             "Color Gamut": "99% sRGB, 99% Rec. 2020",
             "Ports": "Thunderbolt 4, DisplayPort, 2x HDMI, USB Hub"
           }
@@ -797,7 +749,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "5ms",
             "HDR": "Yes (HDR10)",
-            "Price": "Rp 12.784.000",
             "Color Gamut": "99% DCI-P3",
             "Ports": "Thunderbolt 3, DisplayPort, 2x HDMI, USB-C Hub"
           }
@@ -813,7 +764,6 @@
             "Refresh Rate": "60Hz",
             "Response Time": "4ms",
             "HDR": "Yes",
-            "Price": "Rp 5.584.000",
             "Color Gamut": "107% sRGB",
             "Ports": "DisplayPort, 2x HDMI"
           }
@@ -835,7 +785,6 @@
             "GPU": "NVIDIA RTX 3060 Ti",
             "PSU": "750W 80+ Gold",
             "Case": "NZXT H510 Flow",
-            "Price": "Rp 19.184.000",
             "Performance": "1080p Ultra 60fps"
           }
         },
@@ -851,7 +800,6 @@
             "GPU": "NVIDIA RTX 4070",
             "PSU": "850W 80+ Platinum",
             "Case": "Corsair Crystal Series 570X",
-            "Price": "Rp 36.784.000",
             "Performance": "1440p Ultra 100+ fps"
           }
         },
@@ -867,7 +815,6 @@
             "GPU": "NVIDIA RTX 4090",
             "PSU": "1000W 80+ Platinum",
             "Case": "Alienware Aurora",
-            "Price": "Rp 71.984.000",
             "Performance": "4K Ultra 60+ fps"
           }
         },
@@ -883,7 +830,6 @@
             "GPU": "NVIDIA RTX 4070 Ti",
             "PSU": "850W 80+ Gold",
             "Case": "MSI Trident Compact",
-            "Price": "Rp 44.784.000",
             "Performance": "1440p Ultra 120+ fps"
           }
         },
@@ -899,7 +845,6 @@
             "GPU": "NVIDIA RTX 4070",
             "PSU": "750W 80+ Bronze",
             "Case": "IBuyPower Custom",
-            "Price": "Rp 23.984.000",
             "Performance": "1440p High 80-100 fps"
           }
         },
@@ -915,7 +860,6 @@
             "GPU": "NVIDIA RTX 4060",
             "PSU": "650W 80+ Bronze",
             "Case": "Skytech Gaming Case",
-            "Price": "Rp 12.784.000",
             "Performance": "1080p High 60+ fps"
           }
         },
@@ -931,7 +875,6 @@
             "GPU": "NVIDIA RTX 4080",
             "PSU": "1000W 80+ Gold",
             "Case": "Lian Li O11 Dynamic EVO",
-            "Price": "Rp 51.200.000",
             "Performance": "4K Ultra 60+ fps"
           }
         },
@@ -947,7 +890,6 @@
             "GPU": "NVIDIA RTX 4090",
             "PSU": "1200W 80+ Titanium",
             "Case": "ROG Hyperion",
-            "Price": "Rp 95.984.000",
             "Performance": "4K Ultra 120+ fps"
           }
         },
@@ -963,7 +905,6 @@
             "GPU": "NVIDIA RTX 4090",
             "PSU": "1000W 80+ Platinum",
             "Case": "MSI MEG Compact",
-            "Price": "Rp 87.984.000",
             "Performance": "4K Ultra 100+ fps"
           }
         },
@@ -979,7 +920,6 @@
             "GPU": "NVIDIA RTX 4080",
             "PSU": "850W 80+ Gold",
             "Case": "HP OMEN 45L Tower",
-            "Price": "Rp 55.984.000",
             "Performance": "4K High 60+ fps"
           }
         }
@@ -1000,7 +940,6 @@
             "Boost Clock": "6.0 GHz",
             "TDP": "125W (253W max)",
             "Socket": "LGA 1700",
-            "Price": "Rp 8.944.000",
             "Generation": "14th Gen Raptor Lake Refresh"
           }
         },
@@ -1016,7 +955,6 @@
             "Boost Clock": "5.7 GHz",
             "TDP": "170W",
             "Socket": "AM5",
-            "Price": "Rp 8.784.000",
             "Generation": "Zen 4"
           }
         },
@@ -1032,7 +970,6 @@
             "Boost Clock": "5.6 GHz",
             "TDP": "125W (253W max)",
             "Socket": "LGA 1700",
-            "Price": "Rp 6.064.000",
             "Generation": "14th Gen Raptor Lake Refresh"
           }
         },
@@ -1048,7 +985,6 @@
             "Boost Clock": "5.0 GHz",
             "TDP": "120W",
             "Socket": "AM5",
-            "Price": "Rp 5.584.000",
             "Generation": "Zen 4 + 3D V-Cache"
           }
         },
@@ -1064,7 +1000,6 @@
             "Boost Clock": "5.3 GHz",
             "TDP": "125W",
             "Socket": "LGA 1700",
-            "Price": "Rp 3.984.000",
             "Generation": "14th Gen Raptor Lake Refresh"
           }
         }
@@ -1084,7 +1019,6 @@
             "Boost Clock": "2.52 GHz",
             "TDP": "450W",
             "Bus": "PCIe 4.0 x16",
-            "Price": "Rp 25.584.000",
             "Performance": "4K Ultra 100+ fps"
           }
         },
@@ -1099,7 +1033,6 @@
             "Boost Clock": "2.5 GHz",
             "TDP": "355W",
             "Bus": "PCIe 4.0 x16",
-            "Price": "Rp 15.984.000",
             "Performance": "4K High 60+ fps"
           }
         },
@@ -1114,7 +1047,6 @@
             "Boost Clock": "2.51 GHz",
             "TDP": "320W",
             "Bus": "PCIe 4.0 x16",
-            "Price": "Rp 19.184.000",
             "Performance": "4K Ultra 60+ fps"
           }
         },
@@ -1129,7 +1061,6 @@
             "Boost Clock": "2.394 GHz",
             "TDP": "315W",
             "Bus": "PCIe 4.0 x16",
-            "Price": "Rp 12.784.000",
             "Performance": "4K Medium/High 60fps"
           }
         },
@@ -1144,7 +1075,6 @@
             "Boost Clock": "2.61 GHz",
             "TDP": "285W",
             "Bus": "PCIe 4.0 x16",
-            "Price": "Rp 12.784.000",
             "Performance": "1440p Ultra 100+ fps"
           }
         }
@@ -1163,7 +1093,6 @@
             "Upper": "Mesh + Leather overlays",
             "Sole": "Air Max cushioning unit",
             "Fit": "True to size",
-            "Price": "Rp 2.400.000",
             "Best For": "Running, casual wear"
           }
         },
@@ -1177,7 +1106,6 @@
             "Upper": "Primeknit+",
             "Sole": "Boost midsole",
             "Fit": "True to size",
-            "Price": "Rp 3.040.000",
             "Best For": "Long-distance running"
           }
         },
@@ -1191,7 +1119,6 @@
             "Upper": "Suede + Mesh",
             "Sole": "ENCAP midsole",
             "Fit": "True to size",
-            "Price": "Rp 1.360.000",
             "Best For": "Casual everyday wear"
           }
         },
@@ -1205,7 +1132,6 @@
             "Upper": "Canvas",
             "Sole": "Vulcanized rubber",
             "Fit": "Runs half size large",
-            "Price": "Rp 1.040.000",
             "Best For": "Casual, fashion"
           }
         },
@@ -1219,7 +1145,6 @@
             "Upper": "Canvas + Suede",
             "Sole": "Waffle outsole",
             "Fit": "True to size",
-            "Price": "Rp 1.120.000",
             "Best For": "Skate, casual"
           }
         },
@@ -1233,7 +1158,6 @@
             "Upper": "Mesh + Leather",
             "Sole": "Running System technology",
             "Fit": "True to size",
-            "Price": "Rp 1.760.000",
             "Best For": "Retro-style casual"
           }
         },
@@ -1247,7 +1171,6 @@
             "Upper": "Leather",
             "Sole": "EVA foam",
             "Fit": "True to size",
-            "Price": "Rp 1.280.000",
             "Best For": "Classic fashion, casual"
           }
         }
@@ -1266,7 +1189,6 @@
             "Material": "Monogram Canvas",
             "Capacity": "Medium / Large",
             "Origin": "France",
-            "Price": "Rp 24.800.000",
             "Best For": "Daily luxury use"
           }
         },
@@ -1280,7 +1202,6 @@
             "Material": "GG Supreme Canvas",
             "Capacity": "Medium",
             "Origin": "Italy",
-            "Price": "Rp 18.880.000",
             "Best For": "Daily fashion"
           }
         },
@@ -1294,7 +1215,6 @@
             "Material": "Saffiano Leather",
             "Capacity": "Medium",
             "Origin": "USA",
-            "Price": "Rp 4.448.000",
             "Best For": "Professional, daily"
           }
         },
@@ -1308,7 +1228,6 @@
             "Material": "Pebble Leather",
             "Capacity": "Small / Medium",
             "Origin": "USA",
-            "Price": "Rp 5.600.000",
             "Best For": "Casual to semi-formal"
           }
         },
@@ -1322,7 +1241,6 @@
             "Material": "Ballistic Nylon",
             "Capacity": "26L",
             "Origin": "USA",
-            "Price": "Rp 9.520.000",
             "Best For": "Business travel"
           }
         },
@@ -1336,7 +1254,6 @@
             "Material": "Polycarbonate",
             "Capacity": "50L (carry-on)",
             "Origin": "USA",
-            "Price": "Rp 2.704.000",
             "Best For": "Travel"
           }
         },
@@ -1350,7 +1267,6 @@
             "Material": "Nylon 600D",
             "Capacity": "30L",
             "Origin": "Indonesia",
-            "Price": "Rp 450.000",
             "Best For": "Outdoor / hiking"
           }
         }
@@ -1368,7 +1284,6 @@
             "Style": "Midi A-line",
             "Material": "Viscose blend",
             "Fit": "Regular",
-            "Price": "Rp 1.104.000",
             "Best For": "Office, casual"
           }
         },
@@ -1381,7 +1296,6 @@
             "Style": "Wrap",
             "Material": "Woven fabric",
             "Fit": "Regular",
-            "Price": "Rp 560.000",
             "Best For": "Casual, date night"
           }
         },
@@ -1394,7 +1308,6 @@
             "Style": "Floral midi",
             "Material": "Satin",
             "Fit": "Slim",
-            "Price": "Rp 1.264.000",
             "Best For": "Parties, summer"
           }
         },
@@ -1407,7 +1320,6 @@
             "Style": "Bodycon mini",
             "Material": "Jersey",
             "Fit": "Bodycon",
-            "Price": "Rp 720.000",
             "Best For": "Parties, nights out"
           }
         },
@@ -1420,7 +1332,6 @@
             "Style": "Linen shift",
             "Material": "100% Linen",
             "Fit": "Relaxed",
-            "Price": "Rp 784.000",
             "Best For": "Summer, casual"
           }
         }
@@ -1439,7 +1350,6 @@
             "Material": "Sterling Silver",
             "Style": "Charm",
             "Origin": "Denmark",
-            "Price": "Rp 1.040.000",
             "Best For": "Gift, everyday wear"
           }
         },
@@ -1453,7 +1363,6 @@
             "Material": "Rhodium-plated + Crystal",
             "Style": "Pendant",
             "Origin": "Austria",
-            "Price": "Rp 1.360.000",
             "Best For": "Special occasions"
           }
         },
@@ -1467,7 +1376,6 @@
             "Material": "Sterling Silver / 18K Gold",
             "Style": "Heart pendant",
             "Origin": "USA",
-            "Price": "Rp 4.000.000",
             "Best For": "Romantic gift, luxury"
           }
         },
@@ -1481,7 +1389,6 @@
             "Material": "Stainless steel",
             "Style": "Chronograph",
             "Origin": "USA",
-            "Price": "Rp 4.000.000",
             "Best For": "Professional, fashion"
           }
         },
@@ -1495,7 +1402,6 @@
             "Material": "Stainless steel",
             "Style": "Hybrid smart",
             "OS": "Wear OS",
-            "Price": "Rp 4.784.000",
             "Best For": "Tech + fashion"
           }
         },
@@ -1509,7 +1415,6 @@
             "Material": "Resin + Stainless steel",
             "Style": "Sport",
             "Origin": "Japan",
-            "Price": "Rp 2.080.000",
             "Best For": "Outdoor, sport"
           }
         }
@@ -1528,7 +1433,6 @@
             "Frame": "Acetate",
             "Lens": "G-15 glass",
             "UV Protection": "100% UV400",
-            "Price": "Rp 2.800.000",
             "Best For": "Classic fashion"
           }
         },
@@ -1542,7 +1446,6 @@
             "Frame": "O-Matter",
             "Lens": "Plutonite",
             "UV Protection": "100% UV",
-            "Price": "Rp 2.640.000",
             "Best For": "Sport, outdoor"
           }
         },
@@ -1556,7 +1459,6 @@
             "Material": "Leather",
             "Buckle": "Gold-tone GG interlocking",
             "Width": "3.8cm",
-            "Price": "Rp 7.040.000",
             "Best For": "Luxury fashion"
           }
         },
@@ -1570,7 +1472,6 @@
             "Material": "Twill Silk",
             "Size": "90x90cm",
             "Origin": "France",
-            "Price": "Rp 6.880.000",
             "Best For": "Luxury fashion"
           }
         },
@@ -1584,7 +1485,6 @@
             "Material": "Leather",
             "Style": "Logo",
             "Origin": "USA",
-            "Price": "Rp 1.040.000",
             "Best For": "Daily accessory"
           }
         }
@@ -1603,7 +1503,6 @@
             "Fill": "ThermoBall Eco synthetic",
             "Warmth": "Medium",
             "Water Resistance": "DWR coating",
-            "Price": "Rp 3.520.000",
             "Best For": "Cold weather, travel"
           }
         },
@@ -1617,7 +1516,6 @@
             "Fill": "90% Down, 10% Feather",
             "Warmth": "Medium",
             "Water Resistance": "Yes",
-            "Price": "Rp 1.440.000",
             "Best For": "Travel, lightweight warmth"
           }
         },
@@ -1631,7 +1529,6 @@
             "Fill": "PrimaLoft Gold synthetic",
             "Warmth": "Medium-High",
             "Water Resistance": "H2No performance",
-            "Price": "Rp 4.784.000",
             "Best For": "Outdoor, sustainability"
           }
         },
@@ -1645,7 +1542,6 @@
             "Material": "Polyester fleece",
             "Warmth": "Low-Medium",
             "Water Resistance": "Omni-Shield",
-            "Price": "Rp 1.920.000",
             "Best For": "Outdoor, hiking"
           }
         },
@@ -1659,7 +1555,6 @@
             "Fill": "Synthetic",
             "Warmth": "Medium",
             "Water Resistance": "Basic",
-            "Price": "Rp 1.424.000",
             "Best For": "Casual fashion"
           }
         }
@@ -1678,7 +1573,6 @@
             "Instructor": "Andrew Ng",
             "Duration": "3 months",
             "Level": "Beginner to Intermediate",
-            "Price": "Rp 784.000/month",
             "Certificate": "Yes"
           }
         },
@@ -1692,7 +1586,6 @@
             "Instructor": "Angela Yu",
             "Duration": "65+ hours",
             "Level": "Beginner",
-            "Price": "Rp 240.000 (on sale)",
             "Certificate": "Yes"
           }
         },
@@ -1706,7 +1599,6 @@
             "Instructor": "Google Staff",
             "Duration": "6 months",
             "Level": "Beginner",
-            "Price": "Rp 784.000/month",
             "Certificate": "Yes (Google)"
           }
         },
@@ -1720,7 +1612,6 @@
             "Instructor": "MIT Faculty",
             "Duration": "9-12 months",
             "Level": "Advanced",
-            "Price": "Rp 24.000.000 - Rp 80.000.000",
             "Certificate": "MicroMasters credential"
           }
         },
@@ -1734,7 +1625,6 @@
             "Language": "Bahasa Indonesia",
             "Duration": "30-60 hours",
             "Level": "Beginner to Intermediate",
-            "Price": "Rp 750.000",
             "Certificate": "Yes (Industry recognized ID)"
           }
         },
@@ -1748,7 +1638,6 @@
             "Language": "Bahasa Indonesia + English",
             "Duration": "6 months",
             "Level": "Intermediate",
-            "Price": "Free (selective)",
             "Certificate": "Yes"
           }
         },
@@ -1762,7 +1651,6 @@
             "Tracks": "Data Science, ML, Android, etc.",
             "Duration": "3-6 months",
             "Level": "Intermediate to Advanced",
-            "Price": "Rp 6.384.000/month",
             "Certificate": "Yes"
           }
         }
@@ -1869,7 +1757,6 @@
             "Location": "Indonesia (Online + Offline)",
             "Tracks": "Full Stack JS, Data Science",
             "Duration": "12 weeks",
-            "Price": "Rp 25.000.000",
             "ISA": "Available",
             "Best For": "Career switchers ID"
           }
@@ -1883,7 +1770,6 @@
             "Location": "Indonesia",
             "Tracks": "Digital Talent, Data Science",
             "Duration": "3-6 months",
-            "Price": "Rp 20.000.000 - 35.000.000",
             "ISA": "Available",
             "Best For": "Career switchers ID"
           }
@@ -1897,7 +1783,6 @@
             "Location": "Indonesia (Online)",
             "Tracks": "Software Engineering, Data Analytics",
             "Duration": "16 weeks",
-            "Price": "Rp 18.000.000 or ISA",
             "ISA": "Available",
             "Best For": "Entry-level tech ID"
           }
@@ -1911,7 +1796,6 @@
             "Location": "Global (Online + Offline)",
             "Tracks": "Software Engineering, Data Science, UX",
             "Duration": "12 weeks",
-            "Price": "Rp 239.200.000",
             "ISA": "Available",
             "Best For": "Career changers global"
           }
@@ -1925,7 +1809,6 @@
             "Location": "Global (40+ cities)",
             "Tracks": "Web Development, Data Science",
             "Duration": "9 weeks",
-            "Price": "Rp 128.000.000 - Rp 192.000.000",
             "ISA": "No",
             "Best For": "Startup founders, career switchers"
           }
@@ -1939,7 +1822,6 @@
             "Location": "Global (Online + Offline)",
             "Tracks": "Web Dev, UX/UI, Data Analytics, Cybersecurity",
             "Duration": "9-24 weeks",
-            "Price": "Rp 136.000.000 - Rp 224.000.000",
             "ISA": "Available",
             "Best For": "Career switchers global"
           }
@@ -2089,7 +1971,6 @@
             "Provider": "LinkedIn / Microsoft",
             "Format": "Video + Quiz",
             "Catalog": "20,000+ courses",
-            "Price": "Rp 639.840/month",
             "Certificate": "Yes (LinkedIn)",
             "Best For": "Professional development"
           }
@@ -2103,7 +1984,6 @@
             "Provider": "Pluralsight",
             "Format": "Video + Labs",
             "Catalog": "7,000+ courses",
-            "Price": "Rp 464.000 - Rp 720.000/month",
             "Certificate": "Yes + Skill assessments",
             "Best For": "IT, DevOps, software engineers"
           }
@@ -2117,7 +1997,6 @@
             "Provider": "O'Reilly Media",
             "Format": "Books, Videos, Live events",
             "Catalog": "60,000+ resources",
-            "Price": "Rp 7.984.000/year",
             "Certificate": "Yes",
             "Best For": "Software engineers, architects"
           }
@@ -2131,7 +2010,6 @@
             "Provider": "Skill Academy (Ruangguru)",
             "Format": "Video + Mentoring",
             "Language": "Bahasa Indonesia",
-            "Price": "Rp 300.000 - 1.500.000",
             "Certificate": "Yes",
             "Best For": "Indonesian learners"
           }
@@ -2145,7 +2023,6 @@
             "Provider": "Tokopedia",
             "Format": "Online training + mentoring",
             "Language": "Bahasa Indonesia",
-            "Price": "Free",
             "Certificate": "Yes",
             "Best For": "E-commerce & digital skills ID"
           }

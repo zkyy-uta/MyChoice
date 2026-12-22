@@ -260,4 +260,14 @@ void main() {
     );
     expect(price, {'Monitor A': 2000000, 'Monitor B': 3000000});
   });
+
+  test('Price uses the catalog harga column over an old price text', () {
+    // "Price" lama di teks spesifikasi tidak boleh menang atas harga katalog.
+    final value = SawInputBuilder.parseCriterionValue(
+      criterion: 'Price',
+      specs: const {'Price': 'Rp 14.384.000'},
+      catalogPrice: 19509000,
+    );
+    expect(value, 19509000);
+  });
 }

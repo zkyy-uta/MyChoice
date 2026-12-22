@@ -160,4 +160,22 @@ class SubcategoryDefaults {
       'Durability': 20,
     },
   };
+
+  /// Equal priority split (percent) for the default criteria of [subcategory].
+  ///
+  /// Uses the same rule as the "Split evenly" button in Create Decision: whole
+  /// percents that add up to 100, and the extra point goes to the criteria in
+  /// the order of [criteriaBySubcategory].
+  /// `test/template_signature_test.dart` checks that the template migration
+  /// for equal priorities uses these exact values.
+  static Map<String, double> equalPrioritiesFor(String subcategory) {
+    final criteria = criteriaBySubcategory[subcategory];
+    if (criteria == null || criteria.isEmpty) return const {};
+    final base = 100 ~/ criteria.length;
+    final remainder = 100 % criteria.length;
+    return {
+      for (var i = 0; i < criteria.length; i++)
+        criteria[i]: (base + (i < remainder ? 1 : 0)).toDouble(),
+    };
+  }
 }
