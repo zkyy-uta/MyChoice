@@ -109,6 +109,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   // Option specifications loaded from alternatives_catalog.json
   final Map<String, Map<String, String>> _optionSpecs = {};
+  final Map<String, List<String>> _bundledOptionsBySubcategory = {};
 
   // Catalog rows from Supabase (`catalog_options`) for the selected
   // subcategory, keyed by the normalized option name. Detail panel reads
@@ -254,16 +255,36 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       final data = jsonDecode(jsonString) as Map<String, dynamic>;
       final categories = data['categories'] as Map<String, dynamic>;
 
+      final bundledOptions = <String, List<String>>{};
       for (final catEntry in categories.entries) {
-        final alternatives = catEntry.value['alternatives'] as List<dynamic>?;
-        if (alternatives == null) continue;
+        final entry = catEntry.value;
+        if (entry is! Map) continue;
+        final subcategoryName = (entry['name'] as String?)?.trim();
+        final alternatives = entry['alternatives'];
+        if (alternatives is! List) continue;
+        final names = <String>[];
         for (final alt in alternatives) {
+          if (alt is! Map) continue;
           final name = alt['name'] as String?;
-          final specs = alt['specs'] as Map<String, dynamic>?;
-          if (name == null || specs == null) continue;
-          _optionSpecs[name] = specs.map((k, v) => MapEntry(k, v.toString()));
+          final specs = alt['specs'];
+          if (name == null) continue;
+          names.add(name);
+          if (specs is Map) {
+            _optionSpecs[name] = specs.map(
+              (k, v) => MapEntry(k.toString(), v.toString()),
+            );
+          }
+        }
+        if (subcategoryName != null && subcategoryName.isNotEmpty) {
+          bundledOptions[subcategoryName] = names;
         }
       }
+      if (!mounted) return;
+      setState(() {
+        _bundledOptionsBySubcategory
+          ..clear()
+          ..addAll(bundledOptions);
+      });
     } catch (e) {
       // Specs load failure is non-fatal; options can still be selected manually.
     }
@@ -523,6 +544,23 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Zara Water-Repellent Quilted Parka',
       'Canada Goose Expedition Down Parka',
     ],
+    'Upperwear': [
+      "Men's T-Shirt Short Sleeve Regular Fit Cotton Loose 330626",
+      "Men's T-Shirt Short Sleeve Regular Fit Cotton Banne",
+      'Basic U-Neck T-Shirt',
+      'Soft Cotton Round Hem T-Shirt Long Sleeve',
+      'Madison Top',
+      'Tweed Boxy Top - Navy Blue Felize',
+      'Ribbed Cotton Top',
+    ],
+    'Lowerwear': [
+      'Washed Twill Skort',
+      'Wide High Waist Jeans',
+      'Dream Skirt',
+      'Jeans EZY Lebar Lurus',
+      'Pleated Wool Trousers',
+      'Straight Cut Denim',
+    ],
   };
 
   /// Options shown for the current subcategory. When `catalog_options` has
@@ -539,7 +577,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
             a.namaPilihan.toLowerCase().compareTo(b.namaPilihan.toLowerCase()),
       );
     if (catalogItems.isEmpty) {
-      return [...?_optionsBySubcategory[subcategory]];
+      final bundled =
+          _bundledOptionsBySubcategory[subcategory] ??
+          _optionsBySubcategory[subcategory];
+      return [...?bundled];
     }
 
     final options = <String>[];
@@ -577,7 +618,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   List<String> get _criteriaForPersonalOption {
     final criteria = <String>[];
     final subcategory = _selectedSubcategory;
-    final defaults = subcategory == null ? null : _criteriaLabelsFor(subcategory);
+    final defaults = subcategory == null
+        ? null
+        : _criteriaLabelsFor(subcategory);
     for (final criterion in defaults ?? const <String>[]) {
       if (!criteria.contains(criterion)) criteria.add(criterion);
     }
@@ -976,6 +1019,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Bags' => ['Price', 'Capacity', 'Weight'],
       'Jewelry' => ['Price', 'Material'],
       'Outerwear' => ['Price', 'Warmth', 'Material'],
+      'Upperwear' => ['Price', 'Material', 'Fit'],
+      'Lowerwear' => ['Price', 'Material', 'Fit', 'Style'],
       _ => ['Price'],
     };
   }
@@ -1942,9 +1987,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                     id: GuidedTourKeys.subcategorySection,
                     child: KeyedSubtree(
                       key: _subcategorySectionKey,
-                      child: _isEducationOrFashion
-                          ? _buildSubcategoryCards()
-                          : _buildSubcategoryChips(),
+                      child: _buildSubcategoryCards(),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.xxl),
@@ -2256,36 +2299,20 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       id: GuidedTourKeys.categorySection,
       child: Row(
         children: _categoryIcons.entries.map((entry) {
-        final isSelected = _selectedCategory == entry.key;
-        return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: _CategoryCard(
-              label: entry.key,
-              iconAsset: entry.value,
-              isSelected: isSelected,
-              onTap: () => _selectCategory(entry.key),
+          final isSelected = _selectedCategory == entry.key;
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: _CategoryCard(
+                label: entry.key,
+                iconAsset: entry.value,
+                isSelected: isSelected,
+                onTap: () => _selectCategory(entry.key),
+              ),
             ),
-          ),
-        );
-      }).toList(),
+          );
+        }).toList(),
       ),
-    );
-  }
-
-  Widget _buildSubcategoryChips() {
-    final subcategories = _subcategories[_selectedCategory] ?? [];
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: subcategories.map((sub) {
-        final isSelected = _selectedSubcategory == sub;
-        return _SubcategoryChip(
-          label: sub,
-          isSelected: isSelected,
-          onTap: () => _selectSubcategory(sub),
-        );
-      }).toList(),
     );
   }
 
@@ -2917,10 +2944,28 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   String _attributeLabel(String key) {
     final text = key.trim().replaceAll(RegExp(r'[_-]+'), ' ');
     if (text.isEmpty) return text;
+    const acronyms = <String, String>{
+      'tdp': 'TDP',
+      'gpu': 'GPU',
+      'ram': 'RAM',
+      'vram': 'VRAM',
+      'cpu': 'CPU',
+      'sku': 'SKU',
+      'url': 'URL',
+      'ssd': 'SSD',
+      'hdd': 'HDD',
+      'os': 'OS',
+      'wifi': 'Wi-Fi',
+      'nfc': 'NFC',
+      'rgb': 'RGB',
+    };
     return text
         .split(' ')
         .where((word) => word.isNotEmpty)
-        .map((word) => word[0].toUpperCase() + word.substring(1))
+        .map((word) {
+          final acronym = acronyms[word.toLowerCase()];
+          return acronym ?? (word[0].toUpperCase() + word.substring(1));
+        })
         .join(' ');
   }
 
@@ -3141,9 +3186,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   void _addSingleOption(String option) {
     if (_selectedOptions.contains(option)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$option is already in your comparison list.'),
-        ),
+        SnackBar(content: Text('$option is already in your comparison list.')),
       );
       return;
     }
@@ -3199,13 +3242,22 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Outerwear' => Icons.ac_unit_rounded,
       'Upperwear' => Icons.dry_cleaning_rounded,
       'Lowerwear' => Icons.accessibility_new_rounded,
+      'Laptop' => Icons.laptop_mac_rounded,
+      'Smartphone' => Icons.smartphone_rounded,
+      'Tablet' => Icons.tablet_mac_rounded,
+      'Monitor' => Icons.monitor_rounded,
+      'Gaming PC' => Icons.sports_esports_rounded,
+      'Processor' => Icons.memory_rounded,
+      'Graphics Card' => Icons.developer_board_rounded,
       _ => Icons.category_rounded,
     };
   }
 
   Color get _catalogAccent => _selectedCategory == CatalogPresentation.education
       ? AppColors.primary88
-      : AppColors.primaryDark;
+      : _selectedCategory == CatalogPresentation.fashion
+      ? AppColors.primaryDark
+      : AppColors.categoryTechnology;
 
   String get _categoryIconAsset =>
       _selectedCategory == CatalogPresentation.education
@@ -3215,6 +3267,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   Widget _buildSubcategoryCards() {
     final subcategories = _subcategories[_selectedCategory] ?? const <String>[];
     final isEducation = _selectedCategory == CatalogPresentation.education;
+    final isFashion = _selectedCategory == CatalogPresentation.fashion;
     final accent = _catalogAccent;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -3239,103 +3292,108 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 : (count == 1 ? 'product' : 'products');
             return SizedBox(
               width: cardWidth,
+              height: 200,
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
                   key: Key('subcategory-card-$sub'),
                   onTap: () => _selectSubcategory(sub),
                   borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 148),
-                    child: Container(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? accent.withValues(alpha: 0.14)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.cardRadius,
-                        ),
-                        border: Border.all(
-                          color: isSelected ? accent : AppColors.border,
-                          width: isSelected ? 1.6 : 1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.shadowLight,
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
+                  child: Container(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? accent.withValues(alpha: 0.14)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.cardRadius,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 44,
-                                height: 44,
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: accent.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Image.asset(
-                                  _categoryIconAsset,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, _, _) => Icon(
-                                    _subcategoryIcon(sub),
-                                    color: accent,
-                                    size: 24,
-                                  ),
-                                ),
-                              ),
-                              const Spacer(),
-                              if (isSelected)
-                                Icon(
-                                  Icons.check_circle_rounded,
-                                  color: accent,
-                                  size: 20,
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          Text(
-                            sub,
-                            style: AppTypography.smallSemibold.copyWith(
-                              color: AppColors.textPrimary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (description != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(
-                                description,
-                                style: AppTypography.small.copyWith(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 11,
-                                ),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          if (count != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: Text(
-                                '$count $unit',
-                                style: AppTypography.small.copyWith(
-                                  color: accent,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                        ],
+                      border: Border.all(
+                        color: isSelected ? accent : AppColors.border,
+                        width: isSelected ? 1.6 : 1,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.shadowLight,
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: isEducation || isFashion
+                                  ? Image.asset(
+                                      _categoryIconAsset,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, _, _) => Icon(
+                                        _subcategoryIcon(sub),
+                                        color: accent,
+                                        size: 24,
+                                      ),
+                                    )
+                                  : Icon(
+                                      _subcategoryIcon(sub),
+                                      color: accent,
+                                      size: 24,
+                                    ),
+                            ),
+                            const Spacer(),
+                            if (isSelected)
+                              Icon(
+                                Icons.check_circle_rounded,
+                                color: accent,
+                                size: 20,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          sub,
+                          style: AppTypography.smallSemibold.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (description != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              description,
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                                fontSize: 11,
+                              ),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        const Spacer(),
+                        if (count != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              '$count $unit',
+                              style: AppTypography.small.copyWith(
+                                color: accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -3372,10 +3430,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
               .map(
                 (entry) => DropdownMenuItem<String>(
                   value: entry.key,
-                  child: Text(
-                    entry.value,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: Text(entry.value, overflow: TextOverflow.ellipsis),
                 ),
               )
               .toList(),
@@ -3443,9 +3498,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 key: const Key('catalog-sort'),
                 value: _sortBy ?? 'default',
                 options: sortOptions,
-                onChanged: (value) => setState(
-                  () => _sortBy = value == 'default' ? null : value,
-                ),
+                onChanged: (value) =>
+                    setState(() => _sortBy = value == 'default' ? null : value),
               ),
             ),
             if (isEducation && methods.isNotEmpty)
@@ -3508,11 +3562,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     );
   }
 
-  Widget _buildRichOptionCard(
-    String option,
-    bool isAdded,
-    bool isTapped,
-  ) {
+  Widget _buildRichOptionCard(String option, bool isAdded, bool isTapped) {
     final item = _catalogItemFor(option);
     final isEducation = _selectedCategory == CatalogPresentation.education;
     final accent = _catalogAccent;
@@ -3520,9 +3570,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     String subtitle;
     String details;
     if (isEducation) {
-      final provider = item == null
-          ? null
-          : CatalogPresentation.provider(item);
+      final provider = item == null ? null : CatalogPresentation.provider(item);
       final duration = item == null
           ? null
           : CatalogPresentation.attr(item, const ['duration', 'validity']);
@@ -3575,9 +3623,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                       : (isTapped
                             ? AppColors.primary88.withValues(alpha: 0.1)
                             : Colors.white),
-                  borderRadius: BorderRadius.circular(
-                    AppSpacing.inputRadius,
-                  ),
+                  borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
                   border: Border.all(
                     color: isAdded || isTapped
                         ? AppColors.primary88
@@ -3886,11 +3932,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   /// Option card used by Technology (curated option list).
-  Widget _buildLegacyOptionCard(
-    String option,
-    bool isAdded,
-    bool isTapped,
-  ) {
+  Widget _buildLegacyOptionCard(String option, bool isAdded, bool isTapped) {
     final specSummary = _optionSummaryFor(option);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -3926,9 +3968,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   border: Border.all(
                     color: isAdded
                         ? AppColors.primary88
-                        : (isTapped
-                              ? AppColors.primary88
-                              : AppColors.border),
+                        : (isTapped ? AppColors.primary88 : AppColors.border),
                     width: isAdded || isTapped ? 1.5 : 1,
                   ),
                 ),
@@ -4031,9 +4071,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 ? 'No alternatives match your search or filters.'
                 : 'No alternatives are available for this subcategory yet.',
             textAlign: TextAlign.center,
-            style: AppTypography.small.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTypography.small.copyWith(color: AppColors.textSecondary),
           ),
           if (hasCatalogOptions && _hasActiveCatalogFilters) ...[
             const SizedBox(height: 6),
@@ -5082,57 +5120,6 @@ class _CategoryCard extends StatelessWidget {
       default:
         return Icons.category;
     }
-  }
-}
-
-/// Subcategory Chip Widget
-class _SubcategoryChip extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _SubcategoryChip({
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: isSelected ? _getColor(label) : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? Colors.transparent : AppColors.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.small.copyWith(
-            color: isSelected ? Colors.white : AppColors.textPrimary,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Color _getColor(String label) {
-    final colors = [
-      AppColors.primary88,
-      AppColors.categoryEducation,
-      AppColors.secondary80,
-      AppColors.info80,
-      AppColors.categoryTechnology,
-    ];
-    return colors[label.hashCode % colors.length];
   }
 }
 

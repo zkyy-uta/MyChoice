@@ -43,6 +43,8 @@ class SubcategoryDefaults {
       'Material',
       'Durability',
     ],
+    'Upperwear': ['Price', 'Fit', 'Material', 'Comfort', 'Durability'],
+    'Lowerwear': ['Price', 'Style', 'Material', 'Comfort', 'Durability'],
   };
 
   /// Default priority split (percent) for the criteria above. Each set adds up
@@ -158,6 +160,20 @@ class SubcategoryDefaults {
       'Water Resistance': 15,
       'Material': 20,
       'Durability': 20,
+    },
+    'Upperwear': {
+      'Price': 30,
+      'Fit': 20,
+      'Material': 20,
+      'Comfort': 15,
+      'Durability': 15,
+    },
+    'Lowerwear': {
+      'Price': 30,
+      'Style': 25,
+      'Material': 20,
+      'Comfort': 15,
+      'Durability': 10,
     },
   };
 }

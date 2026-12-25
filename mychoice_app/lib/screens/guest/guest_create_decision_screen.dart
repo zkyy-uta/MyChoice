@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
@@ -45,6 +47,8 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
     'Battery': 20,
     'Storage': 15,
   };
+
+  final Map<String, List<String>> _bundledOptionsBySubcategory = {};
 
   // Real brand/model options per subcategory
   final Map<String, List<String>> _optionsBySubcategory = {
@@ -167,14 +171,87 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
       'Hermès Carre 90 Silk Twill Scarf',
       'Coach Signature Canvas Card Case Lanyard',
     ],
+    'Jewelry': [
+      'Pandora Moments Silver Snake Chain Bracelet',
+      'Swarovski Sparkling Dance Round Crystal Necklace',
+      'Tiffany & Co. Return to Tiffany Heart Tag Pendant',
+      'Cartier Love Ring 18K Yellow Gold',
+      'Casio G-Shock GA-2100-1A1 "CasiOak"',
+      'Seiko 5 Sports Automatic SRPD55K1',
+      'Tissot PRX Powermatic 80 Steel Watch',
+      'Fossil Gen 6 Hybrid Smartwatch',
+    ],
+    'Outerwear': [
+      'The North Face 1996 Retro Nuptse Jacket',
+      'Patagonia Nano Puff Insulated Jacket',
+      'Arc\'teryx Beta AR Gore-Tex Waterproof Jacket',
+      'Uniqlo Ultra Light Down Seamless Puffer',
+      'Columbia Watertight II Omni-Tech Rain Jacket',
+      'Barbour Classic Bedale Waxed Cotton Jacket',
+      'Zara Water-Repellent Quilted Parka',
+      'Canada Goose Expedition Down Parka',
+    ],
+    'Upperwear': [
+      "Men's T-Shirt Short Sleeve Regular Fit Cotton Loose 330626",
+      "Men's T-Shirt Short Sleeve Regular Fit Cotton Banne",
+      'Basic U-Neck T-Shirt',
+      'Soft Cotton Round Hem T-Shirt Long Sleeve',
+      'Madison Top',
+      'Tweed Boxy Top - Navy Blue Felize',
+      'Ribbed Cotton Top',
+    ],
+    'Lowerwear': [
+      'Washed Twill Skort',
+      'Wide High Waist Jeans',
+      'Dream Skirt',
+      'Jeans EZY Lebar Lurus',
+      'Pleated Wool Trousers',
+      'Straight Cut Denim',
+    ],
   };
 
   List<String> get _availableOptions {
-    if (_selectedSubcategory != null &&
-        _optionsBySubcategory.containsKey(_selectedSubcategory)) {
-      return _optionsBySubcategory[_selectedSubcategory!]!;
+    final subcategory = _selectedSubcategory;
+    if (subcategory == null) return const [];
+    return _bundledOptionsBySubcategory[subcategory] ??
+        _optionsBySubcategory[subcategory] ??
+        const [];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBundledOptions();
+  }
+
+  Future<void> _loadBundledOptions() async {
+    try {
+      final jsonString = await rootBundle.loadString(
+        'assets/data/alternatives_catalog.json',
+      );
+      final data = jsonDecode(jsonString) as Map<String, dynamic>;
+      final categories = data['categories'] as Map<String, dynamic>?;
+      if (categories == null) return;
+      final loaded = <String, List<String>>{};
+      for (final entry in categories.values) {
+        if (entry is! Map) continue;
+        final subcategoryName = (entry['name'] as String?)?.trim();
+        final alternatives = entry['alternatives'];
+        if (subcategoryName == null || alternatives is! List) continue;
+        loaded[subcategoryName] = [
+          for (final alt in alternatives)
+            if (alt is Map && alt['name'] is String) alt['name'] as String,
+        ];
+      }
+      if (!mounted) return;
+      setState(() {
+        _bundledOptionsBySubcategory
+          ..clear()
+          ..addAll(loaded);
+      });
+    } catch (_) {
+      // Keep the built-in fallback when the bundled catalog is unavailable.
     }
-    return _optionsBySubcategory['Laptop']!;
   }
 
   // Categories with icon assets
@@ -186,9 +263,32 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
 
   // Subcategories by category
   final Map<String, List<String>> _subcategories = {
-    'Technology': ['Laptop', 'Smartphone', 'Tablet', 'Monitor', 'PC'],
-    'Education': ['Course', 'Certification', 'Bootcamp', 'University'],
-    'Fashion': ['Dress', 'Shoes', 'Accessories', 'Bags'],
+    'Technology': [
+      'Laptop',
+      'Smartphone',
+      'Tablet',
+      'Monitor',
+      'Gaming PC',
+      'Processor',
+      'Graphics Card',
+    ],
+    'Education': [
+      'Course',
+      'Certification',
+      'Bootcamp',
+      'University',
+      'Training Program',
+    ],
+    'Fashion': [
+      'Dress',
+      'Shoes',
+      'Accessories',
+      'Bags',
+      'Jewelry',
+      'Outerwear',
+      'Upperwear',
+      'Lowerwear',
+    ],
   };
 
   void _selectCategory(String category) {

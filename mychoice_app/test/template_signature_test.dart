@@ -4,36 +4,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/services/subcategory_defaults.dart';
 import 'package:mychoice_app/features/decision_engine/data/services/decision_explanation_service.dart';
 
-/// The template migration must use the same priority sets that Create Decision
+/// The template migrations must use the same priority sets that Create Decision
 /// applies by default. If a default priority changes, this test fails instead
 /// of silently losing template matches (and using AI tokens).
-const String _migrationPath =
-    'supabase/migrations/20261213000000_seed_decision_explanation_templates.sql';
+const List<String> _migrationPaths = [
+  'supabase/migrations/20261213000000_seed_decision_explanation_templates.sql',
+  'supabase/migrations/20261224000000_add_upperwear_lowerwear_taxonomy.sql',
+];
 
 void main() {
   late Map<String, String> templateSignatures;
 
   setUpAll(() {
-    final file = File(_migrationPath);
-    expect(file.existsSync(), isTrue, reason: 'Migration file is missing.');
-    final sql = file.readAsStringSync();
-    // Only read the insert block. The file also deletes the old starter rows,
-    // and those signatures must not count as templates.
-    final insertAt = sql.indexOf(
-      'insert into public.decision_explanation_templates',
-    );
-    expect(insertAt, greaterThan(-1), reason: 'No insert block in migration.');
-    templateSignatures = {
+    templateSignatures = {};
+    for (final path in _migrationPaths) {
+      final file = File(path);
+      expect(
+        file.existsSync(),
+        isTrue,
+        reason: 'Migration file is missing: $path',
+      );
+      final sql = file.readAsStringSync();
+      // Only read the insert block. The old seed file also deletes starter
+      // rows, and those signatures must not count as templates.
+      final insertAt = sql.indexOf(
+        'insert into public.decision_explanation_templates',
+      );
+      expect(
+        insertAt,
+        greaterThan(-1),
+        reason: 'No insert block in migration: $path',
+      );
       for (final match in RegExp(
         r"'([a-z ]+)',\s*'([a-z0-9_=|.]+)'",
-      ).allMatches(sql.substring(insertAt)))
-        if (match.group(2)!.contains('='))
-          match.group(1)!.trim(): match.group(2)!.trim(),
-    };
+      ).allMatches(sql.substring(insertAt))) {
+        if (match.group(2)!.contains('=')) {
+          templateSignatures[match.group(1)!.trim()] = match.group(2)!.trim();
+        }
+      }
+    }
   });
 
-  test('the migration seeds one template for every subcategory', () {
-    expect(templateSignatures.length, 18);
+  test('the migrations seed one template for every subcategory', () {
+    expect(templateSignatures.length, 20);
     expect(
       templateSignatures.keys.toSet(),
       SubcategoryDefaults.prioritiesBySubcategory.keys

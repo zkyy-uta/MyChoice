@@ -27,6 +27,14 @@ class CatalogPresentation {
     'Outerwear': 'Jackets, coats, and weather-ready layers.',
     'Upperwear': 'T-shirts, shirts, tops, and other upper-body clothing.',
     'Lowerwear': 'Trousers, jeans, shorts, and skirts.',
+    // Technology
+    'Laptop': 'Laptops for study, work, gaming, and daily use.',
+    'Smartphone': 'Phones for daily use, photography, and mobile gaming.',
+    'Tablet': 'Tablets for note-taking, reading, and entertainment.',
+    'Monitor': 'Displays for work, design, and gaming setups.',
+    'Gaming PC': 'Desktop PCs built for gaming and heavy workloads.',
+    'Processor': 'Desktop processors for new builds and upgrades.',
+    'Graphics Card': 'Graphics cards for gaming, creation, and acceleration.',
   };
 
   /// Filters allowed for each Fashion subcategory. The order controls the UI.
@@ -36,7 +44,7 @@ class CatalogPresentation {
     'Dress': ['size', 'color', 'style', 'brand'],
     'Bags': ['type', 'color', 'material', 'brand'],
     'Upperwear': ['size', 'color', 'material', 'fit', 'brand'],
-    'Lowerwear': ['size', 'color', 'style', 'material', 'brand'],
+    'Lowerwear': ['size', 'color', 'fit', 'style', 'material', 'brand'],
     'Jewelry': ['type', 'material', 'color', 'brand'],
     'Accessories': ['type', 'material', 'color', 'brand'],
     'Outerwear': ['size', 'color', 'material', 'style', 'brand'],
@@ -84,12 +92,7 @@ class CatalogPresentation {
 
   /// Raw price text when `harga` is empty, e.g. "Free (selective)".
   static String? rawPrice(KatalogItem item) {
-    return attr(item, const [
-      'price',
-      'tuition',
-      'exam_fee',
-      'tuition_fee',
-    ]);
+    return attr(item, const ['price', 'tuition', 'exam_fee', 'tuition_fee']);
   }
 
   /// Normalizes the gender classification to Men, Women, or Unisex.
@@ -98,7 +101,9 @@ class CatalogPresentation {
     if (raw == null) return null;
     final text = raw.toLowerCase();
     if (text.contains('unisex')) return 'Unisex';
-    if (text.contains('women') || text.contains('woman') || text.contains('female')) {
+    if (text.contains('women') ||
+        text.contains('woman') ||
+        text.contains('female')) {
       return 'Women';
     }
     if (text.contains('men') || text.contains('man') || text.contains('male')) {
@@ -207,12 +212,14 @@ class CatalogPresentation {
 
   static String? _normalizeMethod(String raw) {
     final text = raw.toLowerCase();
-    final hasOnline = text.contains('online') ||
+    final hasOnline =
+        text.contains('online') ||
         text.contains('remote') ||
         text.contains('self-paced') ||
         text.contains('video') ||
         text.contains('e-learning');
-    final hasOffline = text.contains('offline') ||
+    final hasOffline =
+        text.contains('offline') ||
         text.contains('on-campus') ||
         text.contains('oncampus') ||
         text.contains('on campus') ||
@@ -227,7 +234,8 @@ class CatalogPresentation {
     return null;
   }
 
-  static String? _value(KatalogItem item, List<String> keys) => attr(item, keys);
+  static String? _value(KatalogItem item, List<String> keys) =>
+      attr(item, keys);
 
   /// Detail rows for the selected Education subcategory. Only fields with a
   /// value in the database are returned.
@@ -255,7 +263,12 @@ class CatalogPresentation {
         add('Duration', _value(item, const ['duration']));
         add(
           'Learning materials',
-          _value(item, const ['materials', 'learning_materials', 'program', 'tracks']),
+          _value(item, const [
+            'materials',
+            'learning_materials',
+            'program',
+            'tracks',
+          ]),
         );
         add(
           'Learning method',
@@ -269,9 +282,14 @@ class CatalogPresentation {
           'Examination or program fee',
           _clean(priceText) == null || _clean(priceText) == '-'
               ? _value(item, const ['exam_fee', 'fee', 'price'])
-              : (item.harga != null ? priceValue() : _value(item, const ['exam_fee', 'fee', 'price'])),
+              : (item.harga != null
+                    ? priceValue()
+                    : _value(item, const ['exam_fee', 'fee', 'price'])),
         );
-        add('Validity period', _value(item, const ['validity', 'validity_period']));
+        add(
+          'Validity period',
+          _value(item, const ['validity', 'validity_period']),
+        );
         add(
           'Examination method',
           _value(item, const ['exam_method', 'examination_method', 'format']) ??
@@ -279,7 +297,12 @@ class CatalogPresentation {
         );
         add(
           'Requirements',
-          _value(item, const ['requirements', 'requirement', 'prerequisites', 'eligibility']),
+          _value(item, const [
+            'requirements',
+            'requirement',
+            'prerequisites',
+            'eligibility',
+          ]),
         );
         break;
       case 'Bootcamp':
@@ -288,7 +311,12 @@ class CatalogPresentation {
         add('Duration', _value(item, const ['duration']));
         add(
           'Curriculum',
-          _value(item, const ['curriculum', 'tracks', 'program', 'learning_materials']),
+          _value(item, const [
+            'curriculum',
+            'tracks',
+            'program',
+            'learning_materials',
+          ]),
         );
         add(
           'Projects or practical assignments',
@@ -303,7 +331,10 @@ class CatalogPresentation {
           'Learning method',
           learningMethod(item) ?? _value(item, const ['location', 'format']),
         );
-        add('Batch schedule', _value(item, const ['batch', 'batch_schedule', 'schedule', 'intake']));
+        add(
+          'Batch schedule',
+          _value(item, const ['batch', 'batch_schedule', 'schedule', 'intake']),
+        );
         break;
       case 'University':
         add(
@@ -318,9 +349,17 @@ class CatalogPresentation {
         );
         add(
           'Education level',
-          _value(item, const ['education_level', 'level', 'degree_level', 'degree']),
+          _value(item, const [
+            'education_level',
+            'level',
+            'degree_level',
+            'degree',
+          ]),
         );
-        add('Accreditation', _value(item, const ['accreditation', 'akreditasi']));
+        add(
+          'Accreditation',
+          _value(item, const ['accreditation', 'akreditasi']),
+        );
         add('Location', _value(item, const ['location']));
         add(
           'Tuition fees',
@@ -335,7 +374,12 @@ class CatalogPresentation {
         add('Duration', _value(item, const ['duration']));
         add(
           'Learning materials',
-          _value(item, const ['materials', 'learning_materials', 'catalog', 'program']),
+          _value(item, const [
+            'materials',
+            'learning_materials',
+            'catalog',
+            'program',
+          ]),
         );
         add(
           'Learning method',

@@ -205,7 +205,10 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
       'aksesori': 'Accessories',
       'perhiasan': 'Jewelry',
       'jaket': 'Outerwear',
-      'bawahan': 'Bottoms',
+      'atasan': 'Upperwear',
+      'pakaian atas': 'Upperwear',
+      'bawahan': 'Lowerwear',
+      'pakaian bawah': 'Lowerwear',
       'jam tangan': 'Watches',
     };
     return translations[subcategory.trim().toLowerCase()] ??
