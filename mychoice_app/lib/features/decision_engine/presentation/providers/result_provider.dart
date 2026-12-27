@@ -22,7 +22,6 @@ class ResultProvider extends ChangeNotifier {
   // Matrix & criteria stored for What-If / Comparison downstream screens
   DecisionMatrix? _matrix;
   Map<String, Criterion>? _criteriaMap;
-  Map<String, double> _weights = {};
 
   // Kunci kuota What-If untuk hasil perhitungan ini. Dibuat saat perhitungan
   // supaya layar hasil yang dibuka ulang memakai kunci yang sama.
@@ -35,7 +34,6 @@ class ResultProvider extends ChangeNotifier {
   String? get errorDetails => _errorDetails;
   DecisionMatrix? get matrix => _matrix;
   Map<String, Criterion>? get criteriaMap => _criteriaMap;
-  Map<String, double> get weights => Map.unmodifiable(_weights);
   String? get decisionKey => _decisionKey;
 
   bool get isLoading => _state == CalculationState.loading;
@@ -55,9 +53,6 @@ class ResultProvider extends ChangeNotifier {
     _error = null;
     _errorDetails = null;
     _result = null;
-    _matrix = null;
-    _criteriaMap = null;
-    _weights = {};
     _decisionKey = newDecisionKey();
     notifyListeners();
 
@@ -83,7 +78,6 @@ class ResultProvider extends ChangeNotifier {
       // Store matrix and criteria for downstream screens (What-If, Comparison)
       _matrix = matrix;
       _criteriaMap = criteriaMap;
-      _weights = Map<String, double>.from(weights);
 
       _state = CalculationState.loaded;
     } on ValidationError catch (e) {
@@ -111,7 +105,6 @@ class ResultProvider extends ChangeNotifier {
     _result = null;
     _matrix = null;
     _criteriaMap = null;
-    _weights = {};
     _decisionKey = null;
     notifyListeners();
   }

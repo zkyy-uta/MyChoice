@@ -59,7 +59,6 @@ void main() {
             compositeScore: 90 - index * 10,
           ),
       },
-      explanations: const {},
       algorithmVersion: '1.0',
       calculatedAt: DateTime(2025),
       config: SAWConfiguration(

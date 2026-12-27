@@ -218,11 +218,19 @@ class _ResultScreenState extends State<ResultScreen> {
                             );
                             return;
                           }
+                          // Derive equal initial weights if not available
+                          final criteriaCount = criteriaMap.length;
+                          final equalWeight = criteriaCount > 0
+                              ? 100.0 / criteriaCount
+                              : 0.0;
+                          final initialWeights = {
+                            for (final id in criteriaMap.keys) id: equalWeight,
+                          };
                           context.read<SimulationProvider>().initialize(
                             originalResult: result,
                             matrix: matrix,
                             criteriaMap: criteriaMap,
-                            originalWeights: resultProvider.weights,
+                            originalWeights: initialWeights,
                             decisionKey: resultProvider.decisionKey,
                           );
                           Navigator.of(context).pushNamed('/what-if');

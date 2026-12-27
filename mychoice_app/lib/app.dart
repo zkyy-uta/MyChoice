@@ -33,7 +33,6 @@ import 'features/user_profile/presentation/providers/user_profile_provider.dart'
 import 'features/category_selection/data/datasources/category_datasource.dart';
 import 'features/category_selection/data/repositories/category_repository_impl.dart';
 import 'features/category_selection/presentation/providers/category_provider.dart';
-import 'features/comparison/domain/usecases/compare_alternatives_usecase.dart';
 import 'features/katalog/data/repositories/supabase_katalog_repository.dart';
 import 'features/katalog/domain/repositories/katalog_repository.dart';
 import 'features/katalog/presentation/providers/katalog_provider.dart';
@@ -256,11 +255,7 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
         ),
         // Phase 7: Comparison Provider
         ChangeNotifierProvider<ComparisonProvider>(
-          create: (context) => ComparisonProvider(
-            compareAlternativesUseCase: CompareAlternativesUseCase(
-              repository: context.read<DecisionEngineRepositoryImpl>(),
-            ),
-          ),
+          create: (_) => ComparisonProvider(),
         ),
       ],
       child: MaterialApp(

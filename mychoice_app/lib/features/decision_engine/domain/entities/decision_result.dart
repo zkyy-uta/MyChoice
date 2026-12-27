@@ -1,6 +1,5 @@
 import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/calculation_breakdown.dart';
-import 'package:mychoice_app/features/decision_engine/domain/entities/decision_explanation.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_configuration.dart';
 
 /// Single ranked alternative with its score
@@ -37,7 +36,6 @@ class RankedAlternative {
 class DecisionResult {
   final List<RankedAlternative> ranking;
   final Map<String, CalculationBreakdown> breakdown;
-  final Map<String, DecisionExplanation> explanations;
   final String algorithmVersion;
   final DateTime calculatedAt;
   final SAWConfiguration config;
@@ -45,7 +43,6 @@ class DecisionResult {
   const DecisionResult({
     required this.ranking,
     required this.breakdown,
-    required this.explanations,
     required this.algorithmVersion,
     required this.calculatedAt,
     required this.config,
@@ -63,7 +60,6 @@ class DecisionResult {
   DecisionResult copyWith({
     List<RankedAlternative>? ranking,
     Map<String, CalculationBreakdown>? breakdown,
-    Map<String, DecisionExplanation>? explanations,
     String? algorithmVersion,
     DateTime? calculatedAt,
     SAWConfiguration? config,
@@ -71,7 +67,6 @@ class DecisionResult {
     return DecisionResult(
       ranking: ranking ?? this.ranking,
       breakdown: breakdown ?? this.breakdown,
-      explanations: explanations ?? this.explanations,
       algorithmVersion: algorithmVersion ?? this.algorithmVersion,
       calculatedAt: calculatedAt ?? this.calculatedAt,
       config: config ?? this.config,

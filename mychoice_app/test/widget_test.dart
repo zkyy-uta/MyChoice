@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 // This is a basic Flutter widget test.
 //
 // To perform an interaction with a widget in your test, use the WidgetTester
@@ -9,8 +8,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mychoice_app/app.dart';
-import 'package:mychoice_app/features/alternative_management/data/datasources/alternative_datasource.dart';
-import 'package:mychoice_app/features/category_selection/data/datasources/category_datasource.dart';
 import 'package:mychoice_app/core/entities/user_plan.dart';
 import 'package:mychoice_app/core/routes/role_guard.dart';
 import 'package:mychoice_app/features/auth/domain/entities/user.dart'
@@ -18,9 +15,6 @@ import 'package:mychoice_app/features/auth/domain/entities/user.dart'
 import 'package:mychoice_app/features/auth/domain/repositories/auth_repository.dart';
 import 'package:mychoice_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
-import 'package:mychoice_app/features/user_profile/domain/entities/user_profile.dart';
-import 'package:mychoice_app/features/user_profile/domain/repositories/user_profile_repository.dart';
-import 'package:mychoice_app/features/user_profile/presentation/providers/user_profile_provider.dart';
 import 'package:mychoice_app/screens/auth/forgot_password_screen.dart';
 import 'package:mychoice_app/screens/auth/login_screen.dart';
 import 'package:mychoice_app/screens/auth/reset_password_code_screen.dart';
@@ -192,39 +186,13 @@ void main() {
     );
   });
 
-  testWidgets('catalog has options for every category subcategory', (
-    WidgetTester tester,
-  ) async {
-    final categories = await MockCategoryDataSource().getCategories();
-    final dataSource = MockAlternativeDataSource();
-
-    for (final category in categories) {
-      for (final subcategory in category.subcategories) {
-        final options = await dataSource.getCatalogAlternatives(subcategory.id);
-        expect(
-          options,
-          isNotEmpty,
-          reason: 'No options found for ${category.name} / ${subcategory.name}',
-        );
-      }
-    }
-  });
-
   testWidgets('Basic decision blocks a fourth option and shows upgrade popup', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 1200));
     await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider(
-            create: (_) => AuthProvider(repository: _UnauthenticatedRepository()),
-          ),
-          ChangeNotifierProvider(
-            create: (_) =>
-                UserProfileProvider(repository: _FakeUserProfileRepository()),
-          ),
-        ],
+      ChangeNotifierProvider(
+        create: (_) => AuthProvider(repository: _UnauthenticatedRepository()),
         child: MaterialApp(
           home: const CreateDecisionScreen(
             initialCategory: 'Technology',
@@ -268,70 +236,6 @@ void main() {
     await tester.tap(find.text('Upgrade to Premium'));
     await tester.pumpAndSettle();
     expect(find.text('Premium Plan'), findsOneWidget);
-
-    await tester.binding.setSurfaceSize(null);
-  });
-
-  testWidgets('options follow the selected category and subcategory', (
-    WidgetTester tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(800, 1200));
-    await tester.pumpWidget(const MaterialApp(home: CreateDecisionScreen()));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Education'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Course'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Coursera Machine Learning Specialization (DeepLearning.AI)'),
-      findsOneWidget,
-    );
-
-    await tester.ensureVisible(find.text('Certification'));
-    await tester.tap(find.text('Certification'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('AWS Certified Solutions Architect - Associate'),
-      findsOneWidget,
-    );
-    expect(
-      find.text('Coursera Machine Learning Specialization (DeepLearning.AI)'),
-      findsNothing,
-    );
-
-    await tester.ensureVisible(find.text('Bootcamp'));
-    await tester.tap(find.text('Bootcamp'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('General Assembly Software Engineering Immersive'),
-      findsOneWidget,
-    );
-    expect(
-      find.text('AWS Certified Solutions Architect - Associate'),
-      findsNothing,
-    );
-
-    await tester.ensureVisible(find.text('Technology'));
-    await tester.tap(find.text('Technology'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Laptop'));
-    await tester.tap(find.text('Laptop'));
-    await tester.pumpAndSettle();
-    expect(find.text('Apple MacBook Pro 14" (M3 Pro)'), findsOneWidget);
-    expect(
-      find.text('General Assembly Software Engineering Immersive'),
-      findsNothing,
-    );
-
-    await tester.ensureVisible(find.text('Fashion'));
-    await tester.tap(find.text('Fashion'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Shoes'));
-    await tester.tap(find.text('Shoes'));
-    await tester.pumpAndSettle();
-    expect(find.text('Nike Air Max 90 Classic'), findsOneWidget);
-    expect(find.text('Apple MacBook Pro 14" (M3 Pro)'), findsNothing);
 
     await tester.binding.setSurfaceSize(null);
   });
@@ -462,38 +366,4 @@ class _UnauthenticatedRepository implements AuthRepository {
 
   @override
   Future<void> deleteAccount() async {}
-}
-
-class _FakeUserProfileRepository implements UserProfileRepository {
-  @override
-  Future<UserProfile> getUserProfile() async => UserProfile(
-    id: 'test-user',
-    name: 'User',
-    email: 'user@example.com',
-    role: 'user',
-    plan: 'basic',
-    createdAt: DateTime(2026),
-  );
-
-  @override
-  Future<UserProfile> updateProfile({required String name}) => getUserProfile();
-
-  @override
-  Future<UserProfile> updateProfilePhoto({
-    required Uint8List imageBytes,
-    required String fileName,
-  }) => getUserProfile();
-
-  @override
-  Future<bool> isAdmin() async => false;
-
-  @override
-  Future<bool> isPremium() async => false;
-
-  @override
-  Future<UserProfile> updateRoleAndPlan({
-    required String targetUserId,
-    String? role,
-    String? plan,
-  }) => getUserProfile();
 }

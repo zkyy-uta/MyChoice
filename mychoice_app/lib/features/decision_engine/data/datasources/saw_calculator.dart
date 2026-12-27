@@ -4,7 +4,15 @@ import 'package:mychoice_app/features/decision_engine/domain/entities/decision_m
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_result.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_configuration.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/calculation_breakdown.dart';
-import 'package:mychoice_app/features/decision_engine/domain/services/saw_explanation_service.dart';
+
+/// Extension on double for rounding to decimal places
+extension DoubleRounding on double {
+  /// Round to specified decimal places
+  double clampToDecimal(int places) {
+    final factor = pow(10.0, places).toInt();
+    return (this * factor).round() / factor;
+  }
+}
 
 /// SAW (Simple Additive Weighting) Calculator
 /// Implements deterministic decision calculation with guaranteed reproducibility
@@ -23,57 +31,6 @@ class SAWCalculator {
     }
     if (matrix.criteria.isEmpty) {
       throw ArgumentError('No criteria provided');
-    }
-    if (!matrix.isComplete()) {
-      throw ArgumentError('Decision matrix contains missing values');
-    }
-    if (matrix.alternatives.map((alt) => alt.id).toSet().length !=
-        matrix.alternatives.length) {
-      throw ArgumentError('Alternative IDs must be unique');
-    }
-
-    final criterionIds = matrix.criteria
-        .map((criterion) => criterion.id)
-        .toSet();
-    if (criterionIds.length != matrix.criteria.length) {
-      throw ArgumentError('Criterion IDs must be unique');
-    }
-    for (final criterion in matrix.criteria) {
-      if (!criteriaMap.containsKey(criterion.id)) {
-        throw ArgumentError('Missing definition for criterion ${criterion.id}');
-      }
-    }
-    if (weights.length != criterionIds.length ||
-        weights.keys.any(
-          (criterionId) => !criterionIds.contains(criterionId),
-        )) {
-      throw ArgumentError('Weights must be provided for every criterion only');
-    }
-
-    for (final entry in weights.entries) {
-      if (!entry.value.isFinite || entry.value < 0 || entry.value > 100) {
-        throw ArgumentError(
-          'Weight for criterion ${entry.key} must be between 0 and 100',
-        );
-      }
-    }
-    final weightSum = weights.values.fold<double>(
-      0,
-      (sum, weight) => sum + weight,
-    );
-    if ((weightSum - 100).abs() > 0.001) {
-      throw ArgumentError('Weights must sum to exactly 100%');
-    }
-
-    for (final alternative in matrix.alternatives) {
-      for (final criterion in matrix.criteria) {
-        final value = matrix.getValue(alternative.id, criterion.id)!;
-        if (!value.isFinite || value < 0) {
-          throw ArgumentError(
-            'Value for ${alternative.id}/${criterion.id} must be finite and non-negative',
-          );
-        }
-      }
     }
 
     // Step 1: Normalize values
@@ -96,18 +53,11 @@ class SAWCalculator {
       criteriaMap,
       weights,
     );
-    final explanations = SAWExplanationService.generate(
-      matrix: matrix,
-      ranking: ranking,
-      breakdown: breakdown,
-      criteriaMap: criteriaMap,
-    );
 
     return DecisionResult(
       ranking: ranking,
       breakdown: breakdown,
-      explanations: explanations,
-      algorithmVersion: '1.1',
+      algorithmVersion: '1.0',
       calculatedAt: DateTime.now(),
       config: SAWConfiguration.defaultConfig(),
     );
@@ -155,10 +105,11 @@ class SAWCalculator {
           normValue = max > 0 ? rawValue / max : 0.0;
         } else {
           // Cost: lower is better, normalize to MIN/raw
-          normValue = rawValue == 0 ? 1.0 : min / rawValue;
+          normValue = rawValue > 0 ? min / rawValue : 1.0;
         }
 
-        normValue = normValue.clamp(0.0, 1.0);
+        // Clamp to [0, 1] and round to 3 decimal places for determinism
+        normValue = normValue.clamp(0.0, 1.0).clampToDecimal(3);
         normalized[alt.id]![criterion.id] = normValue;
       }
     }
@@ -168,7 +119,7 @@ class SAWCalculator {
 
   /// Step 2: Apply weights to normalized values
   /// weighted = normalized * (weight / 100)
-  /// Preserve full precision until the final score is calculated.
+  /// Round to 4 decimal places
   static Map<String, Map<String, double>> _applyWeights(
     Map<String, Map<String, double>> normalized,
     Map<String, double> weights,
@@ -182,7 +133,7 @@ class SAWCalculator {
         final normValue = normalized[altId]![critId]!;
         final weight = weights[critId] ?? 0.0;
         final weightFraction = weight / 100.0;
-        final weightedValue = normValue * weightFraction;
+        final weightedValue = (normValue * weightFraction).clampToDecimal(4);
 
         weighted[altId]![critId] = weightedValue;
       }
@@ -200,8 +151,9 @@ class SAWCalculator {
 
     for (final altId in weighted.keys) {
       final sum = weighted[altId]!.values.fold(0.0, (a, b) => a + b);
-      // Keep full precision for ranking; presentation layers format for display.
-      scores[altId] = sum * 100;
+      // Scale to 0-100 and round to 2 decimal places
+      final scaled = (sum * 100).clampToDecimal(2);
+      scores[altId] = scaled;
     }
 
     return scores;
@@ -213,18 +165,14 @@ class SAWCalculator {
     List<Alternative> alternatives,
   ) {
     // Create list of alternatives with scores
-    final withScores = <(Alternative, double, int)>[];
-    for (var index = 0; index < alternatives.length; index++) {
-      final alt = alternatives[index];
+    final withScores = <(Alternative, double)>[];
+    for (final alt in alternatives) {
       final score = scores[alt.id] ?? 0.0;
-      withScores.add((alt, score, index));
+      withScores.add((alt, score));
     }
 
-    // Keep input order for equal scores so ties remain deterministic.
-    withScores.sort((a, b) {
-      final scoreComparison = b.$2.compareTo(a.$2);
-      return scoreComparison != 0 ? scoreComparison : a.$3.compareTo(b.$3);
-    });
+    // Sort by score descending
+    withScores.sort((a, b) => b.$2.compareTo(a.$2));
 
     // Create ranked list
     final ranking = <RankedAlternative>[];
@@ -275,4 +223,13 @@ class SAWCalculator {
 
     return breakdown;
   }
+}
+
+/// Power function helper
+double pow(double base, int exponent) {
+  double result = 1.0;
+  for (int i = 0; i < exponent; i++) {
+    result *= base;
+  }
+  return result;
 }

@@ -22,7 +22,6 @@ import 'package:mychoice_app/features/alternative_management/domain/entities/alt
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/calculation_breakdown.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_configuration.dart';
-import 'package:mychoice_app/features/decision_engine/domain/services/saw_explanation_service.dart';
 
 /// A single score returned by the SAW decision engine.
 /// The UI only displays values; scoring must happen in the backend.
@@ -748,18 +747,9 @@ class _ResultScreenState extends State<ResultScreen> {
                                       })
                                       .toList();
 
-                                  final explanations =
-                                      SAWExplanationService.generate(
-                                        matrix: matrix,
-                                        ranking: ranking,
-                                        breakdown: breakdown,
-                                        criteriaMap: criteriaMap,
-                                      );
-
                                   final originalResult = DecisionResult(
                                     ranking: ranking,
                                     breakdown: breakdown,
-                                    explanations: explanations,
                                     algorithmVersion: '1.0',
                                     calculatedAt: DateTime.now(),
                                     config: SAWConfiguration.defaultConfig(),

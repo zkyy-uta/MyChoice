@@ -22,7 +22,7 @@ class AppTheme {
         surface: AppColors.surface,
         error: AppColors.error80,
         onPrimary: AppColors.textWhite,
-        onSecondary: AppColors.textPrimary,
+        onSecondary: AppColors.textWhite,
         onSurface: AppColors.textPrimary,
         onError: AppColors.textWhite,
       ),
@@ -95,7 +95,7 @@ class AppTheme {
       // ==================== INPUT DECORATION ====================
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.primary20,
+        fillColor: AppColors.surface,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.inputHorizontal,
           vertical: AppSpacing.inputVertical,
