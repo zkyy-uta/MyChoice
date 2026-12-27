@@ -22,6 +22,9 @@ import 'package:mychoice_app/features/alternative_management/domain/entities/alt
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/calculation_breakdown.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_configuration.dart';
+import 'package:mychoice_app/features/decision_engine/data/services/decision_explanation_service.dart';
+import 'package:mychoice_app/features/decision_engine/domain/entities/decision_explanation.dart';
+import 'package:mychoice_app/features/decision_engine/domain/repositories/decision_explanation_template_repository.dart';
 
 /// A single score returned by the SAW decision engine.
 /// The UI only displays values; scoring must happen in the backend.
@@ -44,6 +47,12 @@ class ResultScreen extends StatefulWidget {
     ],
     this.priorities = const {},
     this.decisionKey,
+    this.sawResult,
+    this.matrix,
+    this.criteriaMap,
+    this.weights,
+    this.excludedCriteria = const [],
+    this.explanationService,
     this.onComparison,
     this.onAnalysis,
     this.onWhatIf,
@@ -61,6 +70,19 @@ class ResultScreen extends StatefulWidget {
   /// Kunci kuota What-If untuk keputusan ini. Layar pemanggil wajib memberi
   /// kunci yang sama setiap kali layar hasil dibuka ulang.
   final String? decisionKey;
+
+  /// Hasil SAW asli. Bila diisi, daftar [choices] dan skor di layar ini
+  /// mengikuti hasil perhitungan, bukan angka tampilan lama.
+  final DecisionResult? sawResult;
+  final DecisionMatrix? matrix;
+  final Map<String, Criterion>? criteriaMap;
+  final Map<String, double>? weights;
+  final List<String> excludedCriteria;
+
+  /// Service opsional untuk test. Bila null, layar memakai repository dari
+  /// provider dan konfigurasi AI build ini.
+  final DecisionExplanationService? explanationService;
+
   final VoidCallback? onComparison;
   final VoidCallback? onAnalysis;
   final VoidCallback? onWhatIf;
@@ -78,6 +100,83 @@ class _ResultScreenState extends State<ResultScreen> {
   static const darkPurple = AppColors.textPurple;
   bool saving = false;
   bool saved = false;
+  final ValueNotifier<DecisionExplanationState> _explanationState =
+      ValueNotifier(const DecisionExplanationState());
+
+  @override
+  void initState() {
+    super.initState();
+    // Penjelasan disiapkan otomatis setelah hasil SAW tampil. Tidak ada tombol
+    // generate. Template database dicek lebih dulu supaya token AI tidak
+    // terpakai bila set prioritas sudah punya teks tersimpan.
+    if (_hasSawData) {
+      _explanationState.value = const DecisionExplanationState(loading: true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_prepareExplanation());
+      });
+    }
+  }
+
+  /// Prioritas pengguna (nama kriteria → bobot 0-100). Dipakai untuk signature
+  /// template, supaya template tetap cocok walau ada kriteria tanpa angka.
+  Map<String, double> get _priorityWeights {
+    final result = <String, double>{};
+    widget.priorities.forEach((key, value) {
+      if (value is num) result[key] = value.toDouble();
+    });
+    return result;
+  }
+
+  Future<void> _prepareExplanation() async {
+    final result = widget.sawResult;
+    final matrix = widget.matrix;
+    final criteriaMap = widget.criteriaMap;
+    final weights = widget.weights;
+    if (result == null ||
+        matrix == null ||
+        criteriaMap == null ||
+        weights == null) {
+      return;
+    }
+
+    DecisionExplanationTemplateRepository? templateRepository;
+    try {
+      templateRepository = context
+          .read<DecisionExplanationTemplateRepository>();
+    } catch (_) {
+      templateRepository = null;
+    }
+
+    final service =
+        widget.explanationService ??
+        DecisionExplanationService(templateRepository: templateRepository);
+    try {
+      final explanation = await service.prepare(
+        result: result,
+        matrix: matrix,
+        criteriaMap: criteriaMap,
+        weights: weights,
+        category: widget.category,
+        subcategory: widget.subcategory,
+        excludedCriteria: widget.excludedCriteria,
+        priorities: _priorityWeights,
+      );
+      if (!mounted) return;
+      _explanationState.value = DecisionExplanationState(
+        explanation: explanation,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _explanationState.value = const DecisionExplanationState();
+    }
+  }
+
+  @override
+  void dispose() {
+    _explanationState.dispose();
+    super.dispose();
+  }
 
   /// Kunci kuota keputusan ini. Kuota What-If dihitung per kunci, bukan per
   /// daftar alternatif. Nilai dari [ResultScreen.decisionKey] dipakai ulang
@@ -146,7 +245,7 @@ class _ResultScreenState extends State<ResultScreen> {
     try {
       final historyProvider = context.read<DecisionHistoryProvider>();
 
-      final sorted = [...widget.choices]
+      final sorted = [..._baseChoices]
         ..sort((a, b) => b.score.compareTo(a.score));
       final top = sorted.isEmpty ? null : sorted.first;
 
@@ -224,6 +323,27 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
+  bool get _hasSawData =>
+      widget.sawResult != null &&
+      widget.matrix != null &&
+      widget.criteriaMap != null &&
+      widget.weights != null;
+
+  /// Daftar pilihan yang ditampilkan. Hasil SAW selalu menang atas angka
+  /// tampilan yang dikirim pemanggil lama.
+  List<RankedChoice> get _baseChoices {
+    final result = widget.sawResult;
+    if (result == null || result.ranking.isEmpty) return widget.choices;
+    return result.ranking
+        .map(
+          (ranked) => RankedChoice(
+            name: ranked.alternative.name,
+            score: ranked.compositeScore / 100,
+          ),
+        )
+        .toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     // Layar ini mendengarkan SimulationProvider supaya ranking What-If yang
@@ -242,8 +362,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final List<RankedChoice> sorted;
     final int? whatIfNumber;
     if (simulated == null || simulated.ranking.isEmpty) {
-      sorted = [...widget.choices]
-        ..sort((a, b) => b.score.compareTo(a.score));
+      sorted = [..._baseChoices]..sort((a, b) => b.score.compareTo(a.score));
       whatIfNumber = null;
     } else {
       // compositeScore disimpan 0–100, skor layar ini 0–1.
@@ -260,6 +379,9 @@ class _ResultScreenState extends State<ResultScreen> {
       whatIfNumber = simulation!.simulationCount;
     }
     final top = sorted.isEmpty ? null : sorted.first;
+    final sawScale = widget.sawResult != null || simulated != null;
+    String scoreText(double score) =>
+        (sawScale ? score * 100 : score).toStringAsFixed(2);
 
     return PopScope(
       canPop: saved,
@@ -463,7 +585,7 @@ class _ResultScreenState extends State<ResultScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  top.score.toStringAsFixed(2),
+                                  scoreText(top.score),
                                   style: AppTypography.sectionTitle.copyWith(
                                     color: darkPurple,
                                     fontSize: 25,
@@ -518,7 +640,7 @@ class _ResultScreenState extends State<ResultScreen> {
                                     ),
                                   ),
                                   Text(
-                                    choice.score.toStringAsFixed(2),
+                                    scoreText(choice.score),
                                     style: AppTypography.small.copyWith(
                                       fontSize: 13,
                                       color: darkPurple,
@@ -549,23 +671,7 @@ class _ResultScreenState extends State<ResultScreen> {
                             label: 'View Comparison',
                             subtitle:
                                 'Compare the data and scores for each option',
-                            onPressed:
-                                widget.onComparison ??
-                                () => Navigator.of(context).pushNamed(
-                                  '/mf08-comparison',
-                                  arguments: Mf08ComparisonArguments(
-                                    category: widget.category,
-                                    subcategory: widget.subcategory,
-                                    choices: widget.choices
-                                        .map(
-                                          (choice) => ComparisonChoice(
-                                            name: choice.name,
-                                            finalScore: choice.score,
-                                          ),
-                                        )
-                                        .toList(),
-                                  ),
-                                ),
+                            onPressed: () => _openComparison(context),
                             wide: true,
                           ),
                         ),
@@ -577,42 +683,7 @@ class _ResultScreenState extends State<ResultScreen> {
                                 icon: Icons.lightbulb_outline_rounded,
                                 label: 'Analysis Details',
                                 subtitle: 'Why these results?',
-                                onPressed:
-                                    widget.onAnalysis ??
-                                    () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => DetailAnalysisScreen(
-                                            category: widget.category,
-                                            subcategory: widget.subcategory,
-                                            choices: widget.choices,
-                                            onComparison: () =>
-                                                Navigator.of(context).pushNamed(
-                                                  '/mf08-comparison',
-                                                  arguments:
-                                                      Mf08ComparisonArguments(
-                                                        category:
-                                                            widget.category,
-                                                        subcategory:
-                                                            widget.subcategory,
-                                                        choices: widget.choices
-                                                            .map(
-                                                              (c) =>
-                                                                  ComparisonChoice(
-                                                                    name:
-                                                                        c.name,
-                                                                    finalScore:
-                                                                        c.score,
-                                                                  ),
-                                                            )
-                                                            .toList(),
-                                                      ),
-                                                ),
-                                          ),
-                                        ),
-                                      );
-                                    },
+                                onPressed: () => _openAnalysis(context),
                               ),
                             ),
                             const SizedBox(width: 13),
@@ -625,6 +696,22 @@ class _ResultScreenState extends State<ResultScreen> {
                                   // Inisialisasi SimulationProvider dengan data keputusan asli
                                   final simProvider = context
                                       .read<SimulationProvider>();
+
+                                  // Hasil SAW asli: What-If memakai matriks dan
+                                  // bobot yang sama dengan keputusan ini.
+                                  if (_hasSawData) {
+                                    simProvider.initialize(
+                                      originalResult: widget.sawResult!,
+                                      matrix: widget.matrix!,
+                                      criteriaMap: widget.criteriaMap!,
+                                      originalWeights: widget.weights!,
+                                      category: widget.category,
+                                      subcategory: widget.subcategory,
+                                      decisionKey: _decisionKey,
+                                    );
+                                    Navigator.of(context).pushNamed('/what-if');
+                                    return;
+                                  }
 
                                   // Buat mock Alternative dari choices
                                   final alternatives = widget.choices
@@ -817,6 +904,90 @@ class _ResultScreenState extends State<ResultScreen> {
           ),
         ),
         // bottomNavigationBar: _navigation(),
+      ),
+    );
+  }
+
+  void _openComparison(BuildContext context) {
+    if (widget.onComparison != null) {
+      widget.onComparison!();
+      return;
+    }
+    Navigator.of(context).pushNamed(
+      '/mf08-comparison',
+      arguments: Mf08ComparisonArguments(
+        category: widget.category,
+        subcategory: widget.subcategory,
+        choices: _comparisonChoices,
+      ),
+    );
+  }
+
+  /// Isi tabel comparison. Bila hasil SAW ada, nilai mentah, kontribusi, dan
+  /// bobot diambil dari perhitungan SAW. Tanpa hasil SAW, skor tampilan lama
+  /// dipakai seperti sebelumnya.
+  List<ComparisonChoice> get _comparisonChoices {
+    final result = widget.sawResult;
+    final matrix = widget.matrix;
+    final criteriaMap = widget.criteriaMap;
+    if (result == null || matrix == null || criteriaMap == null) {
+      return _baseChoices
+          .map(
+            (choice) =>
+                ComparisonChoice(name: choice.name, finalScore: choice.score),
+          )
+          .toList();
+    }
+
+    return result.ranking.map((ranked) {
+      final breakdown = result.getBreakdownForAlternative(
+        ranked.alternative.id,
+      );
+      final contributions = <String, double>{};
+      final criterionWeights = <String, double>{};
+      if (breakdown != null) {
+        for (final entry in breakdown.criteria.entries) {
+          final name = criteriaMap[entry.key]?.name ?? entry.key;
+          contributions[name] = entry.value.weighted;
+          criterionWeights[name] = entry.value.weight * 100;
+        }
+      }
+      final values = <String, double>{};
+      for (final criterion in matrix.criteria) {
+        final raw = matrix.getValue(ranked.alternative.id, criterion.id);
+        if (raw != null) values[criterion.name] = raw;
+      }
+      return ComparisonChoice(
+        name: ranked.alternative.name,
+        finalScore: ranked.compositeScore,
+        criteriaValues: values,
+        criteriaContributions: contributions,
+        criteriaWeights: criterionWeights,
+      );
+    }).toList();
+  }
+
+  void _openAnalysis(BuildContext context) {
+    if (widget.onAnalysis != null) {
+      widget.onAnalysis!();
+      return;
+    }
+    final saw = widget.sawResult;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => DetailAnalysisScreen(
+          category: widget.category,
+          subcategory: widget.subcategory,
+          choices: _baseChoices,
+          sawResult: saw,
+          matrix: widget.matrix,
+          criteriaMap: widget.criteriaMap,
+          weights: widget.weights,
+          excludedCriteria: widget.excludedCriteria,
+          explanationListenable: _explanationState,
+          onComparison: () => _openComparison(context),
+        ),
       ),
     );
   }

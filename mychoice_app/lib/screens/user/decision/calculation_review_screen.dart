@@ -113,7 +113,7 @@ class CalculationReviewScreen extends StatelessWidget {
               children: [
                 ...matrix.criteria.map((crit) {
                   final weight = weights[crit.id] ?? 0.0;
-                  final typeLabel = crit.type.displayName;
+                  final typeLabel = crit.type.directionLabel;
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.md),

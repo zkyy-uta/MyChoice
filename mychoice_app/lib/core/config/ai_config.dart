@@ -1,8 +1,12 @@
-/// Konfigurasi AI opsional untuk pemeliharaan katalog.
+/// Konfigurasi AI untuk penjelasan hasil keputusan di halaman Detailed
+/// Analysis.
 ///
-/// AI TIDAK dipakai di alur normal aplikasi karena biaya token. Kunci hanya
-/// disimpan di build lokal lewat `--dart-define`, dan dipakai bila suatu saat
-/// detail barang katalog perlu diperiksa ulang:
+/// AI dipanggil otomatis setelah hasil SAW siap, tetapi hanya bila tidak ada
+/// template database yang cocok dengan set prioritas pengguna. Template
+/// dipakai lebih dulu supaya token tidak terpakai. Bila AI tidak dikonfigurasi
+/// atau gagal, penjelasan prepared dari angka SAW tetap tampil.
+///
+/// Kunci disimpan di build lewat `--dart-define`:
 ///
 /// ```
 /// flutter run \

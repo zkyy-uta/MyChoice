@@ -380,7 +380,7 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
 
     // Beri waktu minimum supaya langkah perhitungan terbaca. Perhitungan
     // asli biasanya selesai lebih cepat dari ini.
-    const minimumVisible = Duration(milliseconds: 1600);
+    const minimumVisible = Duration(milliseconds: 2400);
     final elapsed = DateTime.now().difference(startedAt);
     if (elapsed < minimumVisible) {
       await Future<void>.delayed(minimumVisible - elapsed);
