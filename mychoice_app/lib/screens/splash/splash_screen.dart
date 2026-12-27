@@ -1,8 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../core/widgets/animated_gradient_background.dart';
+import '../../core/widgets/mobile_background.dart';
 
 /// Splash Screen
 /// First screen shown when app launches
@@ -53,7 +58,13 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _navigateToOnboarding() async {
     await Future.delayed(const Duration(seconds: 3));
     if (mounted) {
-      Navigator.of(context).pushReplacementNamed('/onboarding');
+      final authProvider = context.read<AuthProvider>();
+      await authProvider.initialized;
+      if (!mounted) return;
+      final route = authProvider.isAuthenticated
+          ? (authProvider.user!.isAdmin ? '/admin' : '/dashboard')
+          : '/onboarding';
+      Navigator.of(context).pushReplacementNamed(route);
     }
   }
 
@@ -66,74 +77,78 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: AnimatedGradientBackground(
-        animate: true,
-        duration: const Duration(seconds: 3),
-        child: Center(
-          child: AnimatedBuilder(
-            animation: _animationController,
-            builder: (context, child) {
-              return Opacity(
-                opacity: _fadeAnimation.value,
-                child: Transform.scale(
-                  scale: _scaleAnimation.value,
-                  child: child,
-                ),
-              );
-            },
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // Logo - Transparent (NO background!)
-                Image.asset(
-                  'assets/images/logo_mychoice.png',
-                  width: 200,
-                  height: 200,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) {
-                    // Fallback to icon if image not found
-                    return Container(
-                      width: 200,
-                      height: 200,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(40),
-                      ),
-                      child: const Icon(
-                        Icons.help_outline_rounded,
-                        size: 100,
-                        color: Colors.white,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: AppSpacing.xxl),
-                // App Name with gradient text effect
-                ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
-                    colors: [AppColors.primary88, AppColors.primaryLight],
-                  ).createShader(bounds),
-                  child: Text(
-                    'MyChoice',
-                    style: AppTypography.screenTitle.copyWith(
-                      color: Colors.white,
-                      fontSize: 40,
-                      fontWeight: FontWeight.w800,
+      body: MobileBackground(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final logoSize = math
+                .min(
+                  200.0,
+                  math.min(constraints.maxWidth, constraints.maxHeight * 0.3),
+                )
+                .toDouble();
+            return Center(
+              child: AnimatedBuilder(
+                animation: _animationController,
+                builder: (context, child) {
+                  return Opacity(
+                    opacity: _fadeAnimation.value,
+                    child: Transform.scale(
+                      scale: _scaleAnimation.value,
+                      child: child,
                     ),
-                  ),
+                  );
+                },
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Image.asset(
+                      'assets/images/logo_mark.png',
+                      width: logoSize,
+                      height: logoSize,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) {
+                        return Container(
+                          width: logoSize,
+                          height: logoSize,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(40),
+                          ),
+                          child: Icon(
+                            Icons.help_outline_rounded,
+                            size: logoSize * 0.5,
+                            color: Colors.white,
+                          ),
+                        );
+                      },
+                    ),
+                    SizedBox(height: logoSize * 0.16),
+                    ShaderMask(
+                      shaderCallback: (bounds) => const LinearGradient(
+                        colors: [AppColors.primary88, AppColors.primaryLight],
+                      ).createShader(bounds),
+                      child: Text(
+                        'MyChoice',
+                        style: AppTypography.screenTitle.copyWith(
+                          color: Colors.white,
+                          fontSize: logoSize * 0.2,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'Clarity Before You Decide',
+                      style: AppTypography.body.copyWith(
+                        color: AppColors.primary88.withValues(alpha: 0.8),
+                        fontSize: logoSize * 0.08,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                // Tagline
-                Text(
-                  'Clarity Before You Decide',
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.primary88.withValues(alpha: 0.8),
-                    fontSize: 16,
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );

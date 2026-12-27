@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
@@ -6,10 +5,7 @@ import '../theme/app_typography.dart';
 import '../theme/app_spacing.dart';
 
 class AdminBottomNavigation extends StatelessWidget {
-  const AdminBottomNavigation({
-    required this.selectedIndex,
-    super.key,
-  });
+  const AdminBottomNavigation({required this.selectedIndex, super.key});
 
   final int selectedIndex;
 
@@ -29,6 +25,11 @@ class AdminBottomNavigation extends StatelessWidget {
       if (selectedIndex != index) {
         Navigator.of(context).pushReplacementNamed('/admin/catalogue');
       }
+    } else if (index == 3) {
+      // Reports
+      if (selectedIndex != index) {
+        Navigator.of(context).pushReplacementNamed('/admin/reports');
+      }
     } else if (index == 4) {
       // Profile
       if (selectedIndex != index) {
@@ -37,9 +38,7 @@ class AdminBottomNavigation extends StatelessWidget {
     } else {
       // Reports masih dalam pengembangan
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This feature is coming soon'),
-        ),
+        const SnackBar(content: Text('This feature is coming soon')),
       );
     }
   }
@@ -67,10 +66,7 @@ class AdminBottomNavigation extends StatelessWidget {
       ),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 8,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
@@ -105,8 +101,7 @@ class AdminBottomNavigation extends StatelessWidget {
                             Text(
                               items[index].$2,
                               maxLines: 1,
-                              style: AppTypography.extraSmallSemibold
-                                  .copyWith(
+                              style: AppTypography.extraSmallSemibold.copyWith(
                                 color: animatedColor,
                               ),
                             ),

@@ -1,0 +1,4119 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mychoice_app/core/theme/app_colors.dart';
+import 'package:mychoice_app/core/theme/app_typography.dart';
+import 'package:mychoice_app/core/theme/app_spacing.dart';
+import 'package:mychoice_app/core/widgets/bottom_navigation.dart';
+import 'package:mychoice_app/core/widgets/mobile_background.dart';
+import 'package:mychoice_app/core/widgets/basic_daily_decision_limit_dialog.dart';
+import 'package:mychoice_app/core/utils/decision_key.dart';
+import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
+import 'package:mychoice_app/features/alternative_management/domain/repositories/personal_alternative_repository.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/repositories/personal_criteria_repository.dart';
+import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
+import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
+import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
+import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_repository.dart';
+import 'package:provider/provider.dart';
+import '../history/history_detail_screen.dart';
+import '../history/history_sample_data.dart';
+import 'result_screen.dart';
+
+/// Create New Decision Screen (MF-2 & MF-3)
+/// For authenticated users only — full access to create and save decisions.
+class CreateDecisionScreen extends StatefulWidget {
+  const CreateDecisionScreen({
+    super.key,
+    this.isPremium = false,
+    this.initialCategory,
+    this.initialSubcategory,
+    this.initialOptions,
+    this.initialPriorities,
+    this.initialCriteria,
+  });
+
+  final bool isPremium;
+  final String? initialCategory;
+  final String? initialSubcategory;
+  final List<String>? initialOptions;
+  final Map<String, double>? initialPriorities;
+  final Map<String, bool>? initialCriteria;
+
+  @override
+  State<CreateDecisionScreen> createState() => _CreateDecisionScreenState();
+}
+
+class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
+  static const int _maxComparedCriteria = 6;
+
+  /// Maximum number of options the current plan may compare at once.
+  /// Basic: 3, Premium: 10.
+  int get _maxOptions => widget.isPremium ? 10 : 3;
+
+  // Selected values
+  String? _selectedCategory;
+  String? _selectedSubcategory;
+  final List<String> _selectedOptions = [];
+  final Set<String> _tappedOptions =
+      {}; // Options user tapped to select (before adding)
+  final TextEditingController _newCriteriaController = TextEditingController();
+  final Map<String, bool> _selectedCriteria = {};
+  final Map<String, double> _priorities = {};
+  // Numeric priority inputs (mobile-friendly, no dragging).
+  final Map<String, TextEditingController> _priorityControllers = {};
+  final List<String> _personalCriteria = [];
+  bool _isLoadingPersonalCriteria = false;
+  bool _isSavingPersonalCriteria = false;
+  bool _isCheckingDailyDecisionLimit = false;
+  String? _personalCriteriaError;
+
+  // Manual option input (user-typed option not found in catalog)
+  final TextEditingController _manualOptionController = TextEditingController();
+  final List<Alternative> _personalOptions = [];
+  bool _isLoadingPersonalOptions = false;
+  bool _isSavingPersonalOption = false;
+  String? _personalOptionsError;
+
+  // Option specifications loaded from alternatives_catalog.json
+  final Map<String, Map<String, String>> _optionSpecs = {};
+
+  // Catalog rows from Supabase (`catalog_options`) for the selected
+  // subcategory, keyed by the normalized option name. Detail panel reads
+  // specifications, attributes and price from here.
+  final Map<String, KatalogItem> _catalogItems = {};
+  bool _isLoadingCatalogOptions = false;
+  String? _catalogOptionsError;
+
+  // Detail panel for the option the user tapped, plus the scroll controller
+  // used to bring that panel into view.
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _optionDetailKey = GlobalKey();
+  String? _detailOption;
+
+  // Default criteria per subcategory (so criteria match the subcategory specs).
+  // e.g. Fashion → no Battery; Laptop → Price, RAM, Storage, Weight, etc.
+  final Map<String, List<String>> _defaultCriteriaBySubcategory = {
+    'Laptop': ['Price', 'RAM', 'Storage', 'Processor', 'Battery', 'Weight'],
+    'Smartphone': ['Price', 'RAM', 'Storage', 'Battery', 'Camera', 'Display'],
+    'Tablet': ['Price', 'RAM', 'Storage', 'Battery', 'Screen Size'],
+    'Monitor': ['Price', 'Screen Size', 'Refresh Rate', 'Resolution', 'Panel'],
+    'Gaming PC': ['Price', 'RAM', 'Storage', 'GPU', 'CPU Score'],
+    'Processor': ['Price', 'Cores', 'Threads', 'Base Clock', 'TDP'],
+    'Graphics Card': ['Price', 'VRAM', 'CUDA Cores', 'Boost Clock', 'TDP'],
+    'Course': ['Price', 'Rating', 'Duration', 'Instructor Experience'],
+    'Certification': [
+      'Price',
+      'Industry Recognition',
+      'Validity',
+      'Preparation Time',
+    ],
+    'Bootcamp': ['Price', 'Rating', 'Duration', 'Job Placement'],
+    'University': [
+      'Price',
+      'Campus Safety',
+      'Student Satisfaction',
+      'Job Placement Rate',
+    ],
+    'Training Program': ['Price', 'Rating', 'Duration', 'Curriculum Quality'],
+    'Dress': ['Price', 'Style', 'Material', 'Comfort', 'Durability'],
+    'Shoes': ['Price', 'Rating', 'Comfort', 'Weight', 'Durability'],
+    'Accessories': ['Price', 'Material', 'Style', 'Durability'],
+    'Bags': ['Price', 'Rating', 'Capacity', 'Weight', 'Durability'],
+    'Jewelry': ['Price', 'Material', 'Style', 'Durability'],
+    'Outerwear': [
+      'Price',
+      'Warmth',
+      'Water Resistance',
+      'Material',
+      'Durability',
+    ],
+  };
+
+  // Default priority split for each subcategory's default criteria.
+  final Map<String, Map<String, double>> _defaultPrioritiesBySubcategory = {
+    'Laptop': {
+      'Price': 25,
+      'RAM': 20,
+      'Storage': 20,
+      'Processor': 20,
+      'Battery': 10,
+      'Weight': 5,
+    },
+    'Smartphone': {
+      'Price': 25,
+      'RAM': 15,
+      'Storage': 15,
+      'Battery': 20,
+      'Camera': 15,
+      'Display': 10,
+    },
+    'Tablet': {
+      'Price': 25,
+      'RAM': 15,
+      'Storage': 15,
+      'Battery': 25,
+      'Screen Size': 20,
+    },
+    'Monitor': {
+      'Price': 25,
+      'Screen Size': 20,
+      'Refresh Rate': 15,
+      'Resolution': 20,
+      'Panel': 20,
+    },
+    'Gaming PC': {
+      'Price': 20,
+      'RAM': 20,
+      'Storage': 15,
+      'GPU': 25,
+      'CPU Score': 20,
+    },
+    'Processor': {
+      'Price': 25,
+      'Cores': 20,
+      'Threads': 15,
+      'Base Clock': 20,
+      'TDP': 20,
+    },
+    'Graphics Card': {
+      'Price': 20,
+      'VRAM': 25,
+      'CUDA Cores': 20,
+      'Boost Clock': 15,
+      'TDP': 20,
+    },
+    'Course': {
+      'Price': 30,
+      'Rating': 25,
+      'Duration': 20,
+      'Instructor Experience': 25,
+    },
+    'Certification': {
+      'Price': 30,
+      'Industry Recognition': 25,
+      'Validity': 25,
+      'Preparation Time': 20,
+    },
+    'Bootcamp': {
+      'Price': 30,
+      'Rating': 25,
+      'Duration': 20,
+      'Job Placement': 25,
+    },
+    'University': {
+      'Price': 25,
+      'Campus Safety': 15,
+      'Student Satisfaction': 25,
+      'Job Placement Rate': 35,
+    },
+    'Training Program': {
+      'Price': 30,
+      'Rating': 25,
+      'Duration': 20,
+      'Curriculum Quality': 25,
+    },
+    'Dress': {
+      'Price': 30,
+      'Style': 25,
+      'Material': 20,
+      'Comfort': 15,
+      'Durability': 10,
+    },
+    'Shoes': {
+      'Price': 30,
+      'Rating': 20,
+      'Comfort': 25,
+      'Weight': 10,
+      'Durability': 15,
+    },
+    'Accessories': {'Price': 30, 'Material': 20, 'Style': 25, 'Durability': 25},
+    'Bags': {
+      'Price': 25,
+      'Rating': 20,
+      'Capacity': 20,
+      'Weight': 15,
+      'Durability': 20,
+    },
+    'Jewelry': {'Price': 30, 'Material': 20, 'Style': 25, 'Durability': 25},
+    'Outerwear': {
+      'Price': 25,
+      'Warmth': 20,
+      'Water Resistance': 15,
+      'Material': 20,
+      'Durability': 20,
+    },
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialCategory != null) {
+      _selectedCategory = widget.initialCategory;
+    }
+    if (widget.initialSubcategory != null) {
+      _selectedSubcategory = widget.initialSubcategory;
+      _applyCriteriaForSubcategory(widget.initialSubcategory!);
+    }
+    if (widget.initialOptions != null) {
+      _selectedOptions.addAll(widget.initialOptions!.take(_maxOptions));
+    }
+    if (widget.initialPriorities != null) {
+      _priorities.addAll(widget.initialPriorities!);
+    }
+    final initialCriteria = widget.initialCriteria;
+    if (initialCriteria != null && initialCriteria.isNotEmpty) {
+      _selectedCriteria
+        ..clear()
+        ..addAll(initialCriteria);
+    }
+    _syncPriorityControllers();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.initialSubcategory != null && widget.initialCategory != null) {
+        unawaited(_loadPersonalOptions(widget.initialSubcategory!));
+        unawaited(
+          _loadPersonalCriteria(
+            category: widget.initialCategory!,
+            subcategory: widget.initialSubcategory!,
+          ),
+        );
+      }
+    });
+    _loadOptionSpecs();
+    final initialSubcategory = widget.initialSubcategory;
+    if (initialSubcategory != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_loadCatalogOptions(initialSubcategory));
+      });
+    }
+  }
+
+  Future<void> _loadOptionSpecs() async {
+    try {
+      final jsonString = await DefaultAssetBundle.of(
+        context,
+      ).loadString('assets/data/alternatives_catalog.json');
+      final data = jsonDecode(jsonString) as Map<String, dynamic>;
+      final categories = data['categories'] as Map<String, dynamic>;
+
+      for (final catEntry in categories.entries) {
+        final alternatives = catEntry.value['alternatives'] as List<dynamic>?;
+        if (alternatives == null) continue;
+        for (final alt in alternatives) {
+          final name = alt['name'] as String?;
+          final specs = alt['specs'] as Map<String, dynamic>?;
+          if (name == null || specs == null) continue;
+          _optionSpecs[name] = specs.map((k, v) => MapEntry(k, v.toString()));
+        }
+      }
+    } catch (e) {
+      // Specs load failure is non-fatal; options can still be selected manually.
+    }
+  }
+
+  // Categories with icon assets
+  final Map<String, String> _categoryIcons = {
+    'Technology': 'assets/icons/laptop.png',
+    'Education': 'assets/icons/education.png',
+    'Fashion': 'assets/icons/fashion.png',
+  };
+
+  // Subcategories by category (matching categories.json)
+  final Map<String, List<String>> _subcategories = {
+    'Technology': [
+      'Laptop',
+      'Smartphone',
+      'Tablet',
+      'Monitor',
+      'Gaming PC',
+      'Processor',
+      'Graphics Card',
+    ],
+    'Education': [
+      'Course',
+      'Certification',
+      'Bootcamp',
+      'University',
+      'Training Program',
+    ],
+    'Fashion': [
+      'Dress',
+      'Shoes',
+      'Accessories',
+      'Bags',
+      'Jewelry',
+      'Outerwear',
+    ],
+  };
+
+  // Real brand/model options per subcategory (from authentic catalogs)
+  final Map<String, List<String>> _optionsBySubcategory = {
+    'Laptop': [
+      'Apple MacBook Pro 14" (M3 Pro)',
+      'Apple MacBook Air 13" (M3)',
+      'Dell XPS 13',
+      'Dell XPS 15',
+      'Lenovo ThinkPad X1 Carbon Gen 12',
+      'Lenovo IdeaPad Slim 5',
+      'ASUS Zenbook 14 OLED',
+      'ASUS VivoBook 15',
+      'HP Spectre x360 14',
+      'HP Pavilion 15',
+      'HP Envy x360',
+      'Acer Swift Go 14',
+      'Acer Aspire 5',
+      'MSI Stealth 16 Studio',
+      'Huawei MateBook D16',
+      'Microsoft Surface Laptop 6',
+    ],
+    'Smartphone': [
+      'Apple iPhone 15 Pro Max',
+      'Apple iPhone 15',
+      'Samsung Galaxy S24 Ultra',
+      'Samsung Galaxy S24',
+      'Samsung Galaxy A55 5G',
+      'Google Pixel 8 Pro',
+      'Google Pixel 8a',
+      'Xiaomi 14 Ultra',
+      'Xiaomi 14',
+      'Poco X6 Pro 5G',
+      'OnePlus 12',
+      'Vivo X100 Pro',
+      'OPPO Find X7 Ultra',
+      'Realme GT 5 Pro',
+    ],
+    'Tablet': [
+      'Apple iPad Pro 13" (M4)',
+      'Apple iPad Air 11" (M2)',
+      'Apple iPad (10th Generation)',
+      'Samsung Galaxy Tab S9 Ultra',
+      'Samsung Galaxy Tab S9 FE',
+      'Xiaomi Pad 6',
+      'OnePlus Pad 2',
+      'Microsoft Surface Pro 10',
+      'Lenovo Tab P12 Pro',
+      'Huawei MatePad Pro 13.2',
+    ],
+    'Monitor': [
+      'Dell UltraSharp U2724D',
+      'Dell Alienware AW3423DWF',
+      'LG UltraGear 27GR95QE OLED',
+      'LG DualUp 28MQ780-B',
+      'ASUS ROG Swift PG27AQDM',
+      'ASUS ProArt Display PA279CV',
+      'BenQ DesignVue PD2705U',
+      'Samsung Odyssey OLED G9',
+      'Samsung Smart Monitor M8',
+    ],
+    'Gaming PC': [
+      'Alienware Aurora R16',
+      'ASUS ROG Strix G16CHR',
+      'MSI MEG Trident X2',
+      'HP OMEN 45L Gaming Desktop',
+      'Corsair Vengeance i7500',
+      'NZXT Player: Three Prime',
+      'Lenovo Legion Tower 7i',
+      'CyberPowerPC Gamer Supreme',
+    ],
+    'Processor': [
+      'Intel Core i9-14900KS',
+      'Intel Core i7-14700K',
+      'Intel Core i5-14600K',
+      'AMD Ryzen 9 7950X3D',
+      'AMD Ryzen 7 7800X3D',
+      'AMD Ryzen 5 7600X',
+      'AMD Ryzen 9 9950X',
+    ],
+    'Graphics Card': [
+      'NVIDIA GeForce RTX 4090',
+      'NVIDIA GeForce RTX 4080 Super',
+      'NVIDIA GeForce RTX 4070 Ti Super',
+      'NVIDIA GeForce RTX 4070 Super',
+      'NVIDIA GeForce RTX 4060 Ti',
+      'AMD Radeon RX 7900 XTX',
+      'AMD Radeon RX 7900 XT',
+      'AMD Radeon RX 7800 XT',
+    ],
+    'Course': [
+      'Coursera Machine Learning Specialization (DeepLearning.AI)',
+      'Coursera Google Data Analytics Professional Certificate',
+      'Udemy The Complete 2026 Web Development Bootcamp (Angela Yu)',
+      'edX CS50: Introduction to Computer Science (Harvard)',
+      'Coursera IBM Data Science Professional Certificate',
+      'Udemy 100 Days of Code: The Complete Python Pro Bootcamp',
+      'Dicoding Menjadi Flutter Developer Expert',
+      'Bangkit Academy Google Android & Cloud Architecture',
+      'Udacity AI & Machine Learning Engineer Nanodegree',
+      'edX MITx MicroMasters in Data Science',
+      'LinkedIn Learning Project Management Foundations',
+      'Codecademy Full-Stack Engineer Career Path',
+    ],
+    'Certification': [
+      'AWS Certified Solutions Architect - Associate',
+      'Google Cloud Professional Cloud Architect',
+      'Microsoft Certified: Azure Solutions Architect Expert',
+      'CompTIA Security+ (SY0-701)',
+      'Cisco Certified Network Associate (CCNA 200-301)',
+      'Certified Information Systems Security Professional (CISSP)',
+      'Project Management Professional (PMP)',
+      'Certified Kubernetes Administrator (CKA)',
+      'HashiCorp Certified: Terraform Associate',
+    ],
+    'Bootcamp': [
+      'General Assembly Software Engineering Immersive',
+      'Flatiron School Full-Stack Software Engineering',
+      'Le Wagon Web Development Bootcamp',
+      'Springboard Data Science Career Track',
+      'Hack Reactor Software Engineering Bootcamp',
+      'App Academy Software Engineering Immersive',
+      'BrainStation Software Engineering Bootcamp',
+      'Thinkful Software Engineering Bootcamp',
+    ],
+    'University': [
+      'Massachusetts Institute of Technology (MIT)',
+      'Stanford University',
+      'Harvard University',
+      'University of Oxford',
+      'University of Cambridge',
+      'California Institute of Technology (Caltech)',
+      'National University of Singapore (NUS)',
+      'ETH Zurich - Swiss Federal Institute of Technology',
+      'Universitas Indonesia (UI)',
+      'Institut Teknologi Bandung (ITB)',
+      'Universitas Gadjah Mada (UGM)',
+    ],
+    'Training Program': [
+      'Dale Carnegie Effective Communications & Human Relations',
+      'Toastmasters International Public Speaking & Leadership',
+      'Google Project Management Apprenticeship',
+      'McKinsey Forward Leadership Development Program',
+      'Coursera for Business Enterprise Leadership Academy',
+      'Skillsoft Executive Leadership Development',
+    ],
+    'Bags': [
+      'Louis Vuitton Neverfull MM',
+      'Gucci Ophidia GG Medium Tote',
+      'Chanel Classic Double Flap Bag',
+      'Dior Medium Lady Dior Bag',
+      'Prada Re-Nylon Backpack',
+      'Coach Tabby Shoulder Bag 26',
+      'Michael Kors Jet Set Large Tote',
+      'Tumi Alpha 3 Continental Carry-On',
+      'Samsonite Winfield 3 DLX Hardside Spinner',
+      'Eiger Rhinos 60L Adventure Backpack',
+      'Herschel Little America Backpack',
+      'Fjallraven Kanken Classic Backpack',
+      'Longchamp Le Pliage Original Shoulder Bag',
+      'Bottega Veneta Teen Jodie Bag',
+      'Tory Burch Robinson Small Tote',
+    ],
+    'Shoes': [
+      'Nike Air Max 90 Classic',
+      'Nike Air Jordan 1 Retro High OG',
+      'Adidas Ultraboost Light',
+      'Adidas Samba OG',
+      'New Balance 574 Core',
+      'New Balance 990v6 Made in USA',
+      'Converse Chuck Taylor All Star 70',
+      'Vans Old Skool Classic',
+      'On Cloud 5 Running Shoes',
+      'Hoka Clifton 9 Road Running Shoes',
+      'Asics Gel-Kayano 30',
+      'Dr. Martens 1460 8-Eye Smooth Leather Boots',
+      'Birkenstock Arizona Birko-Flor Sandals',
+      'Puma RS-X Reinvent Sneakers',
+    ],
+    'Dress': [
+      'Zara Satin Effect Cut-Out Midi Dress',
+      'H&M Ribbed Lyocell Wrap Dress',
+      'Mango Floral Print Chiffon Midi Dress',
+      'ASOS DESIGN Pleated Halter Maxi Dress',
+      'Uniqlo Linen Blend A-Line Dress',
+      'Massimo Dutti Knitted Halter Midi Dress',
+      'Reformation Juliette High-Slit Dress',
+      'Ted Baker London Elegant Floral Skater Dress',
+    ],
+    'Accessories': [
+      'Ray-Ban Original Wayfarer RB2140 Sunglasses',
+      'Ray-Ban Aviator Classic RB3025',
+      'Oakley Holbrook Prizm Sunglasses',
+      'Gucci Double G Smooth Leather Belt',
+      'Hermès Carre 90 Silk Twill Scarf',
+      'Coach Signature Canvas Card Case Lanyard',
+      'Montblanc Meisterstuck Leather Billfold Wallet',
+      'Bellroy Hide & Seek RFID Leather Wallet',
+    ],
+    'Jewelry': [
+      'Pandora Moments Silver Snake Chain Bracelet',
+      'Swarovski Sparkling Dance Round Crystal Necklace',
+      'Tiffany & Co. Return to Tiffany Heart Tag Pendant',
+      'Cartier Love Ring 18K Yellow Gold',
+      'Casio G-Shock GA-2100-1A1 "CasiOak"',
+      'Seiko 5 Sports Automatic SRPD55K1',
+      'Tissot PRX Powermatic 80 Steel Watch',
+      'Fossil Gen 6 Hybrid Smartwatch',
+    ],
+    'Outerwear': [
+      'The North Face 1996 Retro Nuptse Jacket',
+      'Patagonia Nano Puff Insulated Jacket',
+      'Arc\'teryx Beta AR Gore-Tex Waterproof Jacket',
+      'Uniqlo Ultra Light Down Seamless Puffer',
+      'Columbia Watertight II Omni-Tech Rain Jacket',
+      'Barbour Classic Bedale Waxed Cotton Jacket',
+      'Zara Water-Repellent Quilted Parka',
+      'Canada Goose Expedition Down Parka',
+    ],
+  };
+
+  /// Options shown for the current subcategory. When `catalog_options` has
+  /// rows for it, every row is listed (curated names first) so a model is not
+  /// hidden just because its display name differs from the curated label
+  /// (e.g. curated "Apple iPhone 15 Pro Max" vs catalog "iPhone 15 Pro").
+  /// The built-in list is the fallback when the catalog is unavailable/empty.
+  List<String> get _availableOptions {
+    final subcategory = _selectedSubcategory;
+    if (subcategory == null) return [];
+    final catalogItems = _catalogItems.values.toList()
+      ..sort(
+        (a, b) =>
+            a.namaPilihan.toLowerCase().compareTo(b.namaPilihan.toLowerCase()),
+      );
+    if (catalogItems.isEmpty) {
+      return [...?_optionsBySubcategory[subcategory]];
+    }
+
+    final options = <String>[];
+    final usedIds = <String>{};
+    final seenNames = <String>{};
+    for (final label
+        in _optionsBySubcategory[subcategory] ?? const <String>[]) {
+      final item = _catalogItemFor(label);
+      if (item == null) continue;
+      if (!_isWithinReleaseWindow(item)) continue;
+      if (!usedIds.add(item.id)) continue;
+      if (!seenNames.add(_optionKey(item.namaPilihan))) continue;
+      options.add(item.namaPilihan);
+    }
+    // Setelah label kurasi, tambahkan sisa baris katalog subkategori ini.
+    // Dengan begitu semua model yang benar-benar ada di database tetap bisa
+    // dipilih, tanpa duplikasi dan tanpa mengubah urutan kurasi.
+    for (final item in catalogItems) {
+      if (!_isWithinReleaseWindow(item)) continue;
+      if (!usedIds.add(item.id)) continue;
+      if (!seenNames.add(_optionKey(item.namaPilihan))) continue;
+      options.add(item.namaPilihan);
+    }
+    return options;
+  }
+
+  /// Kurasi katalog dibatasi pada produk rilis 2017/2018-2026. Baris tanpa
+  /// tahun rilis tetap ditampilkan (mis. program pendidikan, jasa, atau data
+  /// lama yang belum dilengkapi), sedangkan tahun di luar rentang disembunyikan.
+  bool _isWithinReleaseWindow(KatalogItem item) {
+    final year = item.releaseYear;
+    return year == null || (year >= 2017 && year <= 2026);
+  }
+
+  List<String> get _criteriaForPersonalOption {
+    final criteria = <String>[];
+    for (final criterion
+        in _defaultCriteriaBySubcategory[_selectedSubcategory] ?? const []) {
+      if (!criteria.contains(criterion)) criteria.add(criterion);
+    }
+    for (final criterion in _selectedCriteria.keys) {
+      if (!criteria.contains(criterion)) criteria.add(criterion);
+    }
+    return criteria;
+  }
+
+  Alternative? _personalOptionByName(String name) {
+    for (final option in _personalOptions) {
+      if (option.name == name) return option;
+    }
+    return null;
+  }
+
+  void _selectCategory(String category) {
+    setState(() {
+      _selectedCategory = category;
+      _selectedSubcategory = null; // Reset subcategory
+      _personalOptions.clear();
+      _isLoadingPersonalOptions = false;
+      _personalOptionsError = null;
+      _personalCriteria.clear();
+      _isLoadingPersonalCriteria = false;
+      _personalCriteriaError = null;
+      _selectedCriteria.clear();
+      _priorities.clear();
+      _detailOption = null;
+      _catalogItems.clear();
+      _catalogOptionsError = null;
+      _isLoadingCatalogOptions = false;
+    });
+  }
+
+  void _selectSubcategory(String subcategory) {
+    final category = _selectedCategory;
+    setState(() {
+      _selectedSubcategory = subcategory;
+      _detailOption = null;
+      _catalogItems.clear();
+      _catalogOptionsError = null;
+      _isLoadingCatalogOptions = false;
+      _personalOptions.clear();
+      _personalOptionsError = null;
+      _personalCriteria.clear();
+      _isLoadingPersonalCriteria = false;
+      _personalCriteriaError = null;
+    });
+    _applyCriteriaForSubcategory(subcategory);
+    unawaited(_loadPersonalOptions(subcategory));
+    unawaited(_loadCatalogOptions(subcategory));
+    if (category != null) {
+      unawaited(
+        _loadPersonalCriteria(category: category, subcategory: subcategory),
+      );
+    }
+  }
+
+  Future<void> _loadPersonalOptions(String subcategory) async {
+    final repository = Provider.of<PersonalAlternativeRepository?>(
+      context,
+      listen: false,
+    );
+    if (repository == null || _selectedCategory == null) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingPersonalOptions = false;
+        _personalOptionsError =
+            'Your personal catalog is unavailable. Please try again later.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoadingPersonalOptions = true;
+      _personalOptionsError = null;
+    });
+    try {
+      final options = await repository.getMyOptions(
+        category: _selectedCategory!,
+        subcategory: subcategory,
+      );
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _personalOptions
+          ..clear()
+          ..addAll(options);
+        for (final option in options) {
+          _optionSpecs[option.name] = (option.specs ?? {}).map(
+            (key, value) => MapEntry(key, value.toString()),
+          );
+        }
+        _isLoadingPersonalOptions = false;
+      });
+    } catch (error) {
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _isLoadingPersonalOptions = false;
+        _personalOptionsError = 'Could not load your saved options: $error';
+      });
+    }
+  }
+
+  Future<void> _loadPersonalCriteria({
+    required String category,
+    required String subcategory,
+  }) async {
+    final repository = Provider.of<PersonalCriteriaRepository?>(
+      context,
+      listen: false,
+    );
+    final isCurrentSubcategory =
+        _selectedCategory == category && _selectedSubcategory == subcategory;
+    if (!isCurrentSubcategory) return;
+    if (repository == null) {
+      if (!mounted) return;
+      setState(() {
+        _personalCriteriaError =
+            'Personal criteria storage is unavailable. Please try again later.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoadingPersonalCriteria = true;
+      _personalCriteriaError = null;
+    });
+    try {
+      final criteria = await repository.getMyCriteria(
+        category: category,
+        subcategory: subcategory,
+      );
+      if (!mounted ||
+          _selectedCategory != category ||
+          _selectedSubcategory != subcategory) {
+        return;
+      }
+      setState(() {
+        _personalCriteria
+          ..clear()
+          ..addAll(criteria);
+        for (final criterion in criteria) {
+          final exists = _selectedCriteria.keys.any(
+            (selected) => selected.toLowerCase() == criterion.toLowerCase(),
+          );
+          if (!exists) {
+            _selectedCriteria[criterion] = false;
+          }
+        }
+        _isLoadingPersonalCriteria = false;
+      });
+    } catch (error) {
+      if (!mounted ||
+          _selectedCategory != category ||
+          _selectedSubcategory != subcategory) {
+        return;
+      }
+      setState(() {
+        _isLoadingPersonalCriteria = false;
+        _personalCriteriaError = 'Could not load your saved criteria: $error';
+      });
+    }
+  }
+
+  void _applyCriteriaForSubcategory(String subcategory) {
+    final defaults = _defaultCriteriaBySubcategory[subcategory];
+    if (defaults == null) return;
+
+    final newCriteria = <String, bool>{};
+    final newPriorities = <String, double>{};
+    final preset = _defaultPrioritiesBySubcategory[subcategory];
+    final totalDefault = preset != null
+        ? preset.values.fold(0.0, (sum, v) => sum + v)
+        : 0.0;
+
+    for (var i = 0; i < defaults.length; i++) {
+      final c = defaults[i];
+      newCriteria[c] = true;
+      if (preset != null && preset.containsKey(c)) {
+        newPriorities[c] = preset[c]!;
+      } else {
+        // Equal split for any extra criteria not in preset
+        newPriorities[c] = totalDefault > 0
+            ? 100.0 / defaults.length
+            : 100.0 / defaults.length;
+      }
+    }
+    for (final criterion in _personalCriteria) {
+      final exists = newCriteria.keys.any(
+        (selected) => selected.toLowerCase() == criterion.toLowerCase(),
+      );
+      if (!exists) {
+        newCriteria[criterion] = false;
+      }
+    }
+
+    setState(() {
+      _selectedCriteria.clear();
+      _selectedCriteria.addAll(newCriteria);
+      _priorities.clear();
+      _priorities.addAll(newPriorities);
+    });
+    _syncPriorityControllers();
+  }
+
+  /// Criteria labels whose catalog values make up the short spec summary.
+  List<String> _summaryKeysFor(String subcategory) {
+    return switch (subcategory) {
+      'Laptop' => ['Processor', 'RAM', 'Storage', 'Battery', 'Price'],
+      'Smartphone' => [
+        'Processor',
+        'RAM',
+        'Storage',
+        'Battery',
+        'Camera',
+        'Price',
+      ],
+      'Tablet' => [
+        'Processor',
+        'RAM',
+        'Storage',
+        'Battery',
+        'Screen Size',
+        'Price',
+      ],
+      'Monitor' => ['Resolution', 'Refresh Rate', 'Screen Size', 'Price'],
+      'Gaming PC' => ['Processor', 'RAM', 'Storage', 'GPU', 'Price'],
+      'Processor' => ['Cores', 'Threads', 'Base Clock', 'Price'],
+      'Graphics Card' => ['VRAM', 'Boost Clock', 'Price'],
+      'Course' => ['Price', 'Duration', 'Rating'],
+      'Certification' => ['Price', 'Validity', 'Industry Recognition'],
+      'Bootcamp' => ['Price', 'Duration', 'Rating'],
+      'University' => ['Price', 'Job Placement Rate', 'Student Satisfaction'],
+      'Training Program' => ['Price', 'Duration', 'Rating'],
+      'Dress' => ['Price', 'Material', 'Style'],
+      'Shoes' => ['Price', 'Weight', 'Rating'],
+      'Accessories' => ['Price', 'Material'],
+      'Bags' => ['Price', 'Capacity', 'Weight'],
+      'Jewelry' => ['Price', 'Material'],
+      'Outerwear' => ['Price', 'Warmth', 'Material'],
+      _ => ['Price'],
+    };
+  }
+
+  /// Converts a criterion label to the `catalog_options.atribut` key,
+  /// e.g. `Screen Size` → `screen_size`, `Price` → `harga`.
+  String _attributeKeyFor(String label) {
+    if (label.trim().toLowerCase() == 'price') return 'harga';
+    return label
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+  }
+
+  String? _catalogValueFor(KatalogItem item, String label) {
+    final value = item.atribut[_attributeKeyFor(label)] ?? item.atribut[label];
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    if (text.toLowerCase() == 'n/a' || text.toLowerCase() == 'null') {
+      return null;
+    }
+    return text;
+  }
+
+  /// Short spec summary built from a `catalog_options` row: the relevant
+  /// attributes of the subcategory plus its price.
+  String _catalogSpecSummary(KatalogItem item, String subcategory) {
+    final parts = <String>[];
+    for (final label in _summaryKeysFor(subcategory)) {
+      if (label == 'Price') {
+        if (item.harga != null) {
+          final source = item.sourceLabel;
+          parts.add(
+            'Price: ${_formatCatalogPrice(item)}'
+            '${source == null ? '' : ' ($source)'}'
+            '${item.hasVerifiedPrice ? '' : ' • unverified'}',
+          );
+        }
+        continue;
+      }
+      final value = _catalogValueFor(item, label);
+      if (value != null) parts.add('$label: $value');
+    }
+    if (parts.isEmpty) {
+      for (final entry in item.atribut.entries) {
+        if (parts.length == 3) break;
+        final value = entry.value?.toString().trim() ?? '';
+        if (value.isEmpty) continue;
+        if (value.toLowerCase() == 'n/a' || value.toLowerCase() == 'null') {
+          continue;
+        }
+        parts.add('${_attributeLabel(entry.key.toString())}: $value');
+      }
+    }
+    return parts.join(' • ');
+  }
+
+  /// Summary shown under an option name. Catalog rows from Supabase win; the
+  /// bundled `alternatives_catalog.json` is only a fallback for options that
+  /// have no catalog row (e.g. personal options).
+  String? _optionSummaryFor(String option) {
+    final subcategory = _selectedSubcategory;
+    if (subcategory == null) return null;
+
+    final item = _catalogItemFor(option);
+    if (item != null) {
+      final summary = _catalogSpecSummary(item, subcategory);
+      if (summary.isNotEmpty) return summary;
+    }
+
+    final specs = _bundledSpecsFor(option);
+    if (specs != null) {
+      final summary = _specSummaryForSubcategory(specs, subcategory);
+      if (summary.isNotEmpty) return summary;
+    }
+
+    if (item != null) {
+      final spesifikasi = (item.spesifikasi ?? '').trim();
+      if (spesifikasi.isNotEmpty) return spesifikasi;
+    }
+    return null;
+  }
+
+  /// Returns a short spec summary string for the bundled option specs,
+  /// filtered to the keys most relevant for the subcategory.
+  String _specSummaryForSubcategory(
+    Map<String, String> specs,
+    String subcategory,
+  ) {
+    final parts = <String>[];
+    for (final key in _summaryKeysFor(subcategory)) {
+      final value = specs[key];
+      if (value != null && value.isNotEmpty) {
+        parts.add('$key: $value');
+      }
+    }
+    return parts.join(' • ');
+  }
+
+  void _addOptions(Iterable<String> options) {
+    final maxOptions = _maxOptions;
+    var addedAny = false;
+    var reachedLimit = false;
+
+    for (final option in options) {
+      if (_selectedOptions.contains(option)) continue;
+      if (_selectedOptions.length >= maxOptions) {
+        reachedLimit = true;
+        break;
+      }
+      _selectedOptions.add(option);
+      addedAny = true;
+    }
+
+    if (addedAny) setState(() {});
+    if (reachedLimit) _showOptionLimitDialog(maxOptions);
+  }
+
+  Future<void> _showOptionLimitDialog(int maxOptions) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      backgroundColor: AppColors.surfaceLight,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      title: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppColors.primary20,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.workspace_premium_rounded,
+              color: AppColors.primaryDark,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text(
+              'Option limit reached',
+              style: TextStyle(
+                color: AppColors.textPurple,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.isPremium
+                ? 'Premium package allows comparing up to '
+                      '$maxOptions options.'
+                : 'Cannot add more than 3 items. Maximum 3 item options. '
+                      'If you want to compare more, you need to purchase a '
+                      'Premium package.',
+            style: const TextStyle(color: AppColors.textSecondary, height: 1.5),
+          ),
+          if (!widget.isPremium) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'BASIC',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          '3 options',
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10),
+                  child: Icon(
+                    Icons.arrow_forward_rounded,
+                    color: AppColors.primaryGradient,
+                  ),
+                ),
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary20,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.primary60),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'PREMIUM',
+                          style: TextStyle(
+                            color: AppColors.primaryDark,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Up to 10',
+                          style: TextStyle(
+                            color: AppColors.textPurple,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: Text(widget.isPremium ? 'Close' : 'Not now'),
+        ),
+        if (!widget.isPremium)
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.primaryGradient,
+              foregroundColor: AppColors.textWhite,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              Navigator.of(context).pushNamed('/profile/premium-plan');
+            },
+            child: const Text('Upgrade to Premium'),
+          ),
+      ],
+    ),
+  );
+
+  void _removeOption(String option) {
+    setState(() {
+      _selectedOptions.remove(option);
+      if (_detailOption == option) _detailOption = null;
+    });
+  }
+
+  Future<void> _addManualOption() async {
+    final name = _manualOptionController.text.trim();
+    if (name.isEmpty || _isSavingPersonalOption) return;
+    if (_selectedCategory == null || _selectedSubcategory == null) {
+      _showPersonalOptionMessage(
+        'Select a category and subcategory before adding an option.',
+      );
+      return;
+    }
+    final criteria = _criteriaForPersonalOption;
+    if (criteria.isEmpty) {
+      _showPersonalOptionMessage(
+        'Add comparison criteria for this subcategory before saving an option.',
+      );
+      return;
+    }
+    if (_availableOptions.any(
+          (option) => option.toLowerCase() == name.toLowerCase(),
+        ) ||
+        _personalOptions.any(
+          (option) => option.name.toLowerCase() == name.toLowerCase(),
+        )) {
+      _showPersonalOptionMessage(
+        'An option with this name already exists in this subcategory.',
+      );
+      return;
+    }
+
+    final repository = Provider.of<PersonalAlternativeRepository?>(
+      context,
+      listen: false,
+    );
+    if (repository == null) {
+      _showPersonalOptionMessage(
+        'Your personal catalog is unavailable. Please try again later.',
+      );
+      return;
+    }
+
+    final details = await showDialog<_PersonalAlternativeDetails>(
+      context: context,
+      builder: (_) => _PersonalAlternativeDetailsDialog(
+        name: name,
+        criteria: criteria,
+        isNameEditable: false,
+      ),
+    );
+    if (details == null || !mounted) return;
+
+    setState(() {
+      _isSavingPersonalOption = true;
+    });
+    try {
+      final saved = await repository.addMyOption(
+        category: _selectedCategory!,
+        subcategory: _selectedSubcategory!,
+        name: details.name,
+        attributes: details.attributes,
+      );
+      if (!mounted) return;
+      setState(() {
+        _personalOptions.add(saved);
+        _optionSpecs[saved.name] = (saved.specs ?? {}).map(
+          (key, value) => MapEntry(key, value.toString()),
+        );
+        _manualOptionController.clear();
+        _isSavingPersonalOption = false;
+      });
+      _showPersonalOptionMessage('Option saved to your personal catalog.');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSavingPersonalOption = false;
+      });
+      _showPersonalOptionMessage('Could not save your option: $error');
+    }
+  }
+
+  void _showPersonalOptionMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _addManualOptionToSelection(String option) {
+    final maxOptions = _maxOptions;
+    if (_selectedOptions.length >= maxOptions) {
+      _showOptionLimitDialog(maxOptions);
+      return;
+    }
+    setState(() {
+      if (!_selectedOptions.contains(option)) _selectedOptions.add(option);
+    });
+  }
+
+  Future<void> _editPersonalOption(Alternative option) async {
+    final repository = Provider.of<PersonalAlternativeRepository?>(
+      context,
+      listen: false,
+    );
+    if (repository == null) {
+      _showPersonalOptionMessage(
+        'Your personal catalog is unavailable. Please try again later.',
+      );
+      return;
+    }
+
+    final criteria = [
+      ..._criteriaForPersonalOption,
+      ...?option.specs?.keys.where(
+        (criterion) => !_criteriaForPersonalOption.contains(criterion),
+      ),
+    ];
+    final edited = await showDialog<_PersonalAlternativeDetails>(
+      context: context,
+      builder: (_) => _PersonalAlternativeDetailsDialog(
+        name: option.name,
+        criteria: criteria,
+        initialAttributes: option.specs ?? const {},
+      ),
+    );
+    if (edited == null || !mounted) return;
+
+    if (_availableOptions.any(
+          (name) => name.toLowerCase() == edited.name.toLowerCase(),
+        ) ||
+        _personalOptions.any(
+          (saved) =>
+              saved.id != option.id &&
+              saved.name.toLowerCase() == edited.name.toLowerCase(),
+        )) {
+      _showPersonalOptionMessage(
+        'An option with this name already exists in this subcategory.',
+      );
+      return;
+    }
+
+    try {
+      final updated = await repository.updateMyOption(
+        id: option.id,
+        name: edited.name,
+        attributes: edited.attributes,
+      );
+      if (!mounted) return;
+      setState(() {
+        final index = _personalOptions.indexWhere(
+          (saved) => saved.id == option.id,
+        );
+        if (index != -1) _personalOptions[index] = updated;
+        _optionSpecs.remove(option.name);
+        _optionSpecs[updated.name] = (updated.specs ?? {}).map(
+          (key, value) => MapEntry(key, value.toString()),
+        );
+        final selectedIndex = _selectedOptions.indexOf(option.name);
+        if (selectedIndex != -1) {
+          _selectedOptions[selectedIndex] = updated.name;
+        }
+      });
+      _showPersonalOptionMessage('Your saved option was updated.');
+    } catch (error) {
+      if (!mounted) return;
+      _showPersonalOptionMessage('Could not update your option: $error');
+    }
+  }
+
+  Future<void> _deletePersonalOption(Alternative option) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete saved option?'),
+        content: Text('Delete "${option.name}" from your personal catalog?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: Key('confirm-delete-personal-option-${option.id}'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final repository = Provider.of<PersonalAlternativeRepository?>(
+      context,
+      listen: false,
+    );
+    if (repository == null) {
+      _showPersonalOptionMessage(
+        'Your personal catalog is unavailable. Please try again later.',
+      );
+      return;
+    }
+
+    try {
+      await repository.deleteMyOption(id: option.id);
+      if (!mounted) return;
+      setState(() {
+        _personalOptions.removeWhere((saved) => saved.id == option.id);
+        _optionSpecs.remove(option.name);
+        _selectedOptions.remove(option.name);
+      });
+      _showPersonalOptionMessage('Your saved option was deleted.');
+    } catch (error) {
+      if (!mounted) return;
+      _showPersonalOptionMessage('Could not delete your option: $error');
+    }
+  }
+
+  void _toggleCriteria(String criteria) {
+    final nowSelected = !(_selectedCriteria[criteria] ?? false);
+    final selectedCount = _selectedCriteria.values
+        .where((value) => value)
+        .length;
+    if (nowSelected && selectedCount >= _maxComparedCriteria) {
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Maximum criteria reached'),
+          content: const Text(
+            'You can compare using up to 6 criteria. Remove a selected '
+            'criterion before adding another.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _selectedCriteria[criteria] = nowSelected;
+      if (nowSelected) {
+        _priorities.putIfAbsent(criteria, () => 10);
+      } else {
+        _priorities.remove(criteria);
+      }
+      _rebalancePriorities();
+    });
+    _syncPriorityControllers();
+  }
+
+  TextEditingController _priorityControllerFor(String criterion) =>
+      _priorityControllers.putIfAbsent(
+        criterion,
+        () => TextEditingController(),
+      );
+
+  String _formatPriority(double value) {
+    final rounded = value.roundToDouble();
+    if ((value - rounded).abs() < 0.05) return rounded.toStringAsFixed(0);
+    return value.toStringAsFixed(1);
+  }
+
+  /// Menyamakan isi kolom input dengan nilai prioritas di state (mis. setelah
+  /// kriteria ditambah/dihapus atau dibagi rata).
+  void _syncPriorityControllers() {
+    for (final entry in _priorities.entries) {
+      if (!(_selectedCriteria[entry.key] ?? false)) continue;
+      final controller = _priorityControllerFor(entry.key);
+      final text = _formatPriority(entry.value);
+      if (controller.text == text) continue;
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+  }
+
+  /// Input manual persentase per kriteria. Nilai di luar 0-100 dibatasi,
+  /// sedangkan total tetap divalidasi harus 100% sebelum keputusan dibuat.
+  void _updatePriorityFromInput(String criteria, String raw) {
+    final parsed = double.tryParse(raw.replaceAll(',', '.').trim());
+    setState(() {
+      _priorities[criteria] = parsed == null
+          ? 0
+          : parsed.clamp(0, 100).toDouble();
+    });
+  }
+
+  void _distributePrioritiesEvenly() {
+    setState(_rebalancePriorities);
+    _syncPriorityControllers();
+  }
+
+  /// Rebalance all active criteria priorities so they total 100%.
+  void _rebalancePriorities() {
+    final active = _selectedCriteria.entries
+        .where((e) => e.value)
+        .map((e) => e.key)
+        .toList();
+    if (active.isEmpty) return;
+    // Bagi bilangan bulat agar totalnya tepat 100 tanpa pembulatan aneh
+    // (mis. 6 kriteria -> 17,17,17,17,16,16).
+    final base = 100 ~/ active.length;
+    final remainder = 100 % active.length;
+    for (var i = 0; i < active.length; i++) {
+      _priorities[active[i]] = (base + (i < remainder ? 1 : 0)).toDouble();
+    }
+  }
+
+  double get _totalPriority {
+    return _selectedCriteria.entries
+        .where((entry) => entry.value)
+        .fold(0.0, (sum, entry) => sum + (_priorities[entry.key] ?? 0));
+  }
+
+  bool get _isPriorityTotalValid => (_totalPriority - 100).abs() <= 0.01;
+
+  Future<void> _saveDecision() async {
+    final topOption = _selectedOptions.isNotEmpty
+        ? _selectedOptions.first
+        : (_selectedSubcategory ?? 'Decision');
+
+    final provider = context.read<DecisionHistoryProvider>();
+    final saved = await provider.addHistory(
+      category: _selectedCategory ?? 'Technology',
+      subcategory: _selectedSubcategory,
+      title: topOption,
+      score: 0.88,
+      finalOption: topOption,
+      decisionDate: DateTime.now(),
+      priorities: Map<String, dynamic>.from(
+        _priorities.map((key, value) => MapEntry(key, value)),
+      ),
+    );
+
+    if (saved != null) {
+      // Tetap masukkan ke sample data agar dashboard refleksif
+      historySampleDecisions.insert(
+        0,
+        HistoryDecision(
+          id: saved.id,
+          category: saved.category,
+          title: saved.title,
+          score: saved.score,
+          dateGroup: 'Today',
+          date: 'Today',
+          recordedAt: saved.createdAt,
+          status: 'Decision Made',
+          priorities: Map<String, int>.from(
+            saved.priorities.map((key, value) => MapEntry(key, value.toInt())),
+          ),
+        ),
+      );
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Decision saved successfully! View it in History.'),
+        backgroundColor: AppColors.success80,
+      ),
+    );
+  }
+
+  Future<void> _makeDecision() async {
+    // User already authenticated — no gate needed for logged-in users
+
+    if (_selectedOptions.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add at least two options before making a decision.'),
+          backgroundColor: AppColors.error80,
+        ),
+      );
+      return;
+    }
+
+    if (!_isPriorityTotalValid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Total priority must equal 100%!'),
+          backgroundColor: AppColors.error80,
+        ),
+      );
+      return;
+    }
+
+    if (!widget.isPremium) {
+      if (_isCheckingDailyDecisionLimit) return;
+      setState(() => _isCheckingDailyDecisionLimit = true);
+      bool canCreateDecision;
+      try {
+        canCreateDecision = await context
+            .read<DecisionHistoryProvider>()
+            .canCreateDecisionToday();
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not check the daily decision limit: $error'),
+          ),
+        );
+        return;
+      } finally {
+        if (mounted) setState(() => _isCheckingDailyDecisionLimit = false);
+      }
+      if (!mounted) return;
+      if (!canCreateDecision) {
+        final action = await showBasicDailyDecisionLimitDialog(context);
+        if (!mounted) return;
+        handleBasicDailyDecisionLimitAction(context, action);
+        return;
+      }
+    }
+
+    final shouldCalculate = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DecisionReviewDialog(
+        category: _selectedCategory,
+        subcategory: _selectedSubcategory,
+        options: List.unmodifiable(_selectedOptions),
+        criteria: Map.unmodifiable(_selectedCriteria),
+        priorities: Map.unmodifiable(_priorities),
+        totalPriority: _totalPriority,
+      ),
+    );
+    if (shouldCalculate != true || !mounted) return;
+
+    final calculationComplete = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _ProcessingDecisionDialog(),
+    );
+    if (calculationComplete != true || !mounted) return;
+
+    final rankedChoices = _selectedOptions.asMap().entries.map((entry) {
+      final score = (0.89 - entry.key * 0.06).clamp(0.50, 0.99);
+      return RankedChoice(
+        name: entry.value,
+        score: double.parse(score.toStringAsFixed(2)),
+      );
+    }).toList();
+
+    // Kunci kuota dibuat sekali untuk hasil keputusan ini, lalu dipakai ulang
+    // oleh layar hasil dan semua simulasi What-If.
+    final decisionKey = newDecisionKey();
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ResultScreen(
+          decisionKey: decisionKey,
+          category: _selectedCategory ?? 'Technology',
+          subcategory: _selectedSubcategory ?? 'Laptop',
+          choices: rankedChoices,
+          priorities: Map<String, dynamic>.from(
+            _priorities.map((key, value) => MapEntry(key, value)),
+          ),
+          onSave: _saveDecision,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _newCriteriaController.dispose();
+    _manualOptionController.dispose();
+    _scrollController.dispose();
+    for (final controller in _priorityControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: _allowPop || !_hasDraftProgress,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        unawaited(_handleLeaveRequest());
+      },
+      child: MobileBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: Text('Create New Decision', style: AppTypography.appBarTitle),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          centerTitle: true,
+        ),
+        body: SingleChildScrollView(
+          controller: _scrollController,
+          padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Subtitle
+              Text(
+                'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+
+              // 1. Choose Category
+              _buildSectionTitle('Choose Category'),
+              const SizedBox(height: AppSpacing.md),
+              _buildCategoryCards(),
+              const SizedBox(height: AppSpacing.xxl),
+
+              // 2. Choose Subcategory
+              if (_selectedCategory != null) ...[
+                _buildSectionTitle('Choose Subcategory'),
+                const SizedBox(height: AppSpacing.md),
+                _buildSubcategoryChips(),
+                const SizedBox(height: AppSpacing.xxl),
+              ],
+
+              // 3. Options Compared
+              _buildSectionTitle('Options Compared'),
+              const SizedBox(height: AppSpacing.md),
+              _buildOptionsSection(),
+              const SizedBox(height: AppSpacing.xxl),
+
+              // 4. Criteria
+              _buildSectionTitle('Criteria'),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Suggested criteria for comparing your options:',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _buildCriteriaCheckboxes(),
+              if (_selectedCategory == null || _selectedSubcategory == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    'Select a category and subcategory to add personal criteria.',
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              if (_personalCriteriaError != null) ...[
+                Text(
+                  _personalCriteriaError!,
+                  style: AppTypography.small.copyWith(color: AppColors.error80),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: OutlinedButton(
+                  onPressed:
+                      _selectedCategory == null ||
+                          _selectedSubcategory == null ||
+                          _isLoadingPersonalCriteria ||
+                          _isSavingPersonalCriteria
+                      ? null
+                      : _showAddCriteriaDialog,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.buttonRadius,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.add,
+                        size: 20,
+                        color: AppColors.textPurple,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Add Criteria',
+                        style: AppTypography.buttonMedium.copyWith(
+                          color: AppColors.textPurple,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+
+              // 5. Set Priorities
+              _buildSectionTitle('Set Priorities'),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Enter a percentage for each criterion (0-100). The total is '
+                'checked automatically.',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _distributePrioritiesEvenly,
+                  icon: const Icon(Icons.balance, size: 16),
+                  label: const Text('Split evenly'),
+                ),
+              ),
+              _buildPriorityHint(),
+              _buildPrioritySliders(),
+              const SizedBox(height: AppSpacing.md),
+              _buildTotalPriority(),
+              const SizedBox(height: AppSpacing.xxl),
+
+              // 6. Make a Decision Button
+              SizedBox(
+                width: double.infinity,
+                height: 56,
+                child: ElevatedButton(
+                  onPressed: _isCheckingDailyDecisionLimit
+                      ? null
+                      : _makeDecision,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryDark,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.buttonRadius,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    _isCheckingDailyDecisionLimit
+                        ? 'Checking limit...'
+                        : 'Make a Decision',
+                    style: AppTypography.buttonLarge,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+            ],
+          ),
+        ),
+        bottomNavigationBar: BottomNavigation(
+          selectedIndex: 1,
+          onSelected: (index) {
+            switch (index) {
+              case 0:
+                unawaited(_handleLeaveRequest(route: '/dashboard'));
+                break;
+              case 1:
+                break;
+              case 2:
+                unawaited(_handleLeaveRequest(route: '/insight'));
+                break;
+              case 3:
+                unawaited(_handleLeaveRequest(route: '/history'));
+                break;
+              case 4:
+                unawaited(_handleLeaveRequest(route: '/profile'));
+                break;
+            }
+          },
+        ),
+        ),
+      ),
+    );
+  }
+
+  bool _allowPop = false;
+  bool _leaveDialogOpen = false;
+
+  /// Ada progres yang perlu disimpan sebagai draft.
+  bool get _hasDraftProgress =>
+      _selectedCategory != null ||
+      _selectedOptions.isNotEmpty ||
+      _selectedCriteria.values.any((selected) => selected);
+
+  double get _draftProgress {
+    var step = 0;
+    if (_selectedCategory != null) step++;
+    if (_selectedSubcategory != null) step++;
+    if (_selectedOptions.isNotEmpty) step++;
+    if (_selectedCriteria.values.any((selected) => selected)) step++;
+    if (_selectedPrioritiesSelected) step++;
+    return step / 5;
+  }
+
+  bool get _selectedPrioritiesSelected {
+    final active = _selectedCriteria.entries
+        .where((entry) => entry.value)
+        .map((entry) => entry.key);
+    return active.isNotEmpty;
+  }
+
+  String get _draftTitle => _selectedSubcategory ?? _selectedCategory ?? 'Decision';
+
+  String get _draftStepName {
+    if (_selectedCategory == null) return 'Step 1: Choose Category';
+    if (_selectedSubcategory == null) return 'Step 2: Choose Subcategory';
+    if (_selectedOptions.isEmpty) return 'Step 3: Choose Options';
+    if (!_selectedCriteria.values.any((selected) => selected)) {
+      return 'Step 4: Choose Criteria';
+    }
+    return 'Step 5: Set Priorities';
+  }
+
+  /// Konfirmasi sebelum meninggalkan halaman; bila user setuju, progres
+  /// disimpan ke dasbor sebagai draft lalu halaman ditutup.
+  Future<void> _handleLeaveRequest({String? route}) async {
+    if (!_hasDraftProgress) {
+      _navigateAway(route);
+      return;
+    }
+    if (_leaveDialogOpen) return;
+    _leaveDialogOpen = true;
+
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Leave this page?'),
+        content: const Text(
+          'Do you want to leave this page? If you leave, your current '
+          'progress on this New Decision page will be saved to your dashboard '
+          'so you can continue later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Stay'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Save & leave'),
+          ),
+        ],
+      ),
+    );
+    _leaveDialogOpen = false;
+
+    if (leave != true || !mounted) return;
+    await _saveDraft();
+    if (!mounted) return;
+    _navigateAway(route);
+  }
+
+  Future<void> _saveDraft() async {
+    final category = _selectedCategory;
+    if (category == null) return;
+    try {
+      final repository = context.read<DashboardRepository>();
+      await repository.saveDraft(
+        category: category,
+        subcategory: _selectedSubcategory,
+        title: _draftTitle,
+        options: List<String>.from(_selectedOptions),
+        criteria: Map<String, bool>.from(_selectedCriteria),
+        priorities: Map<String, double>.from(_priorities),
+        progress: _draftProgress,
+        stepName: _draftStepName,
+      );
+    } catch (_) {
+      // Jangan memblokir user keluar bila penyimpanan draft gagal.
+    }
+  }
+
+  void _navigateAway(String? route) {
+    if (route != null) {
+      Navigator.of(context).pushReplacementNamed(route);
+      return;
+    }
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    });
+  }
+
+  Widget _buildSectionTitle(String title) {
+    return Text(
+      title,
+      style: AppTypography.sectionTitle.copyWith(color: AppColors.textPurple),
+    );
+  }
+
+  Widget _buildCategoryCards() {
+    return Row(
+      children: _categoryIcons.entries.map((entry) {
+        final isSelected = _selectedCategory == entry.key;
+        return Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: _CategoryCard(
+              label: entry.key,
+              iconAsset: entry.value,
+              isSelected: isSelected,
+              onTap: () => _selectCategory(entry.key),
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildSubcategoryChips() {
+    final subcategories = _subcategories[_selectedCategory] ?? [];
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: subcategories.map((sub) {
+        final isSelected = _selectedSubcategory == sub;
+        return _SubcategoryChip(
+          label: sub,
+          isSelected: isSelected,
+          onTap: () => _selectSubcategory(sub),
+        );
+      }).toList(),
+    );
+  }
+
+  /// Shows the specification panel of [option] and scrolls down to it.
+  void _showOptionDetail(String option) {
+    setState(() => _detailOption = option);
+    // Ambil ulang detail + harga setiap panel dibuka. Dengan begitu hasil sync
+    // official store langsung terlihat, tanpa menunggu TTL atau menekan refresh.
+    final subcategory = _selectedSubcategory;
+    if (subcategory != null && !_isLoadingCatalogOptions) {
+      unawaited(_loadCatalogOptions(subcategory));
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final detailContext = _optionDetailKey.currentContext;
+      if (detailContext == null) return;
+      Scrollable.ensureVisible(
+        detailContext,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+        alignment: 0.1,
+      );
+    });
+  }
+
+  /// Closes the detail panel; unchecking the option keeps both in sync.
+  void _hideOptionDetail(String option) {
+    setState(() {
+      if (_detailOption == option) _detailOption = null;
+      _tappedOptions.remove(option);
+    });
+  }
+
+  /// Ambil ulang detail + harga dari katalog (mis. setelah sync official store).
+  Future<void> _refreshCatalogDetail() async {
+    final subcategory = _selectedSubcategory;
+    if (subcategory == null || _isLoadingCatalogOptions) return;
+    await _loadCatalogOptions(subcategory);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _catalogOptionsError ??
+              'Details and price refreshed from the catalog.',
+        ),
+      ),
+    );
+  }
+
+  /// Full detail of an option: specifications, attributes and price taken
+  /// from the Supabase `catalog_options` table.
+  /// Item dengan harga terendah di subkategori aktif. Harga terverifikasi
+  /// (memiliki `price_checked_at`) diprioritaskan; bila belum ada, dipakai
+  /// harga katalog awal dan UI memberi label belum terverifikasi.
+  KatalogItem? get _cheapestCatalogItem {
+    final withPrice = _catalogItems.values
+        .where((item) => item.harga != null)
+        .toList();
+    if (withPrice.isEmpty) return null;
+    final verified = withPrice.where((item) => item.hasVerifiedPrice).toList();
+    final pool = verified.isNotEmpty ? verified : withPrice;
+    return pool.reduce((a, b) => a.harga! <= b.harga! ? a : b);
+  }
+
+  String _formatSourceDate(DateTime value) =>
+      '${value.day}/${value.month}/${value.year}';
+
+  Future<void> _copySourceLink(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Source link copied.')));
+  }
+
+  /// Kartu sumber + harga. Harga yang belum disinkronkan tetap ditampilkan
+  /// sebagai harga katalog awal agar tidak diklaim sebagai harga resmi.
+  Widget _buildPriceSourceCard(KatalogItem item) {
+    final verified = item.hasVerifiedPrice;
+    final cheapest = _cheapestCatalogItem;
+    final isCheapest =
+        item.harga != null && cheapest != null && cheapest.id == item.id;
+    final source = item.sourceLabel;
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.sm),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.primary40),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.storefront_outlined,
+                size: 16,
+                color: AppColors.primaryDark,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  verified ? 'Official price' : 'Unverified price',
+                  style: AppTypography.smallSemibold.copyWith(
+                    color: AppColors.textPurple,
+                  ),
+                ),
+              ),
+              if (isCheapest)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.success20,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'Lowest price',
+                    style: AppTypography.extraSmallSemibold.copyWith(
+                      color: AppColors.success80,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (item.harga != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _formatCatalogPrice(item),
+              style: AppTypography.sectionInnerTitle.copyWith(
+                color: AppColors.primaryDark,
+              ),
+            ),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            source == null
+                ? 'Source: no official store recorded yet.'
+                : verified
+                ? 'Source: $source'
+                : 'Reference source: $source (price not checked against the official store).',
+            style: AppTypography.small.copyWith(color: AppColors.textSecondary),
+          ),
+          if (item.priceCheckedAt != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Last checked: ${_formatSourceDate(item.priceCheckedAt!)}',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+          if ((item.priceNote ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              item.priceNote!.trim(),
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+          if (cheapest != null && !isCheapest) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Lowest in this subcategory: ${cheapest.namaPilihan} '
+              '(${_formatCatalogPrice(cheapest)}).',
+              style: AppTypography.small.copyWith(
+                color: AppColors.primaryDark,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if ((item.sourceProductUrl ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _copySourceLink(item.sourceProductUrl!.trim()),
+                icon: const Icon(Icons.link_rounded, size: 16),
+                label: const Text('Copy source link'),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOptionDetail(String option) {
+    final item = _catalogItemFor(option);
+
+    final specifications = <String>[];
+    if (item != null && (item.spesifikasi ?? '').trim().isNotEmpty) {
+      for (final part in item.spesifikasi!.split(RegExp(r'[;\n]'))) {
+        final text = part.trim();
+        if (text.isNotEmpty && text.toLowerCase() != 'n/a') {
+          specifications.add(text);
+        }
+      }
+    }
+
+    final attributes = <MapEntry<String, String>>[];
+    if (item != null) {
+      for (final entry in item.atribut.entries) {
+        final key = entry.key.toString().trim();
+        final value = entry.value?.toString().trim() ?? '';
+        if (key.isEmpty || value.isEmpty) continue;
+        if (value.toLowerCase() == 'n/a' || value.toLowerCase() == 'null') {
+          continue;
+        }
+        final normalizedKey = key.toLowerCase();
+        if (normalizedKey == 'harga' ||
+            normalizedKey == 'price' ||
+            normalizedKey == 'rating') {
+          continue;
+        }
+        attributes.add(MapEntry(_attributeLabel(key), value));
+      }
+    }
+
+    final hasCatalogData =
+        item != null &&
+        (specifications.isNotEmpty ||
+            attributes.isNotEmpty ||
+            item.harga != null ||
+            item.rating != null);
+    final fallbackSpecs = _bundledSpecsFor(option) ?? const <String, String>{};
+
+    return Container(
+      key: _optionDetailKey,
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.primary20,
+        borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+        border: Border.all(color: AppColors.primary88.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  option,
+                  style: AppTypography.smallSemibold.copyWith(
+                    color: AppColors.textPurple,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh detail and price',
+                visualDensity: VisualDensity.compact,
+                onPressed: _isLoadingCatalogOptions
+                    ? null
+                    : _refreshCatalogDetail,
+                icon: _isLoadingCatalogOptions
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(
+                        Icons.refresh_rounded,
+                        size: 18,
+                        color: AppColors.primaryDark,
+                      ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _detailOption = null),
+                child: const Padding(
+                  padding: EdgeInsets.all(AppSpacing.xs),
+                  child: Icon(
+                    Icons.close,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (hasCatalogData) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: [
+                _buildOptionDetailBadge('Price', _formatCatalogPrice(item)),
+                if (item.rating != null)
+                  _buildOptionDetailBadge(
+                    'Rating',
+                    item.rating!.toStringAsFixed(1),
+                  ),
+                if (item.releaseYear != null)
+                  _buildOptionDetailBadge('Rilis', '${item.releaseYear}'),
+              ],
+            ),
+            if (item.harga != null || item.sourceLabel != null)
+              _buildPriceSourceCard(item),
+            if (specifications.isNotEmpty) ...[
+              _buildOptionDetailTitle('Specifications'),
+              ...specifications.map(
+                (specification) => Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 5, right: 6),
+                        child: Icon(
+                          Icons.circle,
+                          size: 5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          specification,
+                          style: AppTypography.small.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            if (attributes.isNotEmpty) ...[
+              _buildOptionDetailTitle('Attributes'),
+              ...attributes.map(
+                (attribute) => Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 108,
+                        child: Text(
+                          attribute.key,
+                          style: AppTypography.small.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          attribute.value,
+                          style: AppTypography.smallSemibold.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ] else if (_isLoadingCatalogOptions)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                'Loading item details from the catalog...',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            )
+          else if (_catalogOptionsError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                _catalogOptionsError!,
+                style: AppTypography.small.copyWith(color: AppColors.error80),
+              ),
+            )
+          else if (fallbackSpecs.isNotEmpty) ...[
+            _buildOptionDetailTitle('Specifications'),
+            ...fallbackSpecs.entries.map(
+              (spec) => Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 108,
+                      child: Text(
+                        spec.key,
+                        style: AppTypography.small.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        spec.value,
+                        style: AppTypography.smallSemibold.copyWith(
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                'This item has no catalog specifications, attributes or price '
+                'yet.',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOptionDetailTitle(String title) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: 2),
+    child: Text(
+      title,
+      style: AppTypography.smallSemibold.copyWith(color: AppColors.textPurple),
+    ),
+  );
+
+  Widget _buildOptionDetailBadge(String label, String value) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: AppColors.primary88.withValues(alpha: 0.3)),
+    ),
+    child: Text(
+      '$label: $value',
+      style: AppTypography.small.copyWith(
+        color: AppColors.textPrimary,
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+
+  /// Normalizes an option name so UI labels and catalog rows match.
+  String _optionKey(String name) => name.trim().toLowerCase();
+
+  /// Splits a name into lowercase word tokens, ignoring punctuation.
+  Set<String> _nameTokens(String name) => name
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim()
+      .split(' ')
+      .where((token) => token.isNotEmpty)
+      .toSet();
+
+  /// Brand words that do not identify a model; they are ignored when matching
+  /// a UI label to a catalog row.
+  static const Set<String> _brandTokens = {
+    'apple',
+    'samsung',
+    'google',
+    'huawei',
+    'xiaomi',
+    'poco',
+    'oneplus',
+    'vivo',
+    'oppo',
+    'realme',
+    'lenovo',
+    'asus',
+    'hp',
+    'acer',
+    'msi',
+    'dell',
+    'microsoft',
+    'lg',
+    'benq',
+    'intel',
+    'amd',
+    'nvidia',
+    'corsair',
+    'nzxt',
+    'alienware',
+  };
+
+  /// True when two names describe the same item, ignoring brand prefixes
+  /// (`Apple iPhone 15` vs `iPhone 15`) and punctuation.
+  bool _sameItemName(String a, String b) {
+    final left = _nameTokens(a).difference(_brandTokens);
+    final right = _nameTokens(b).difference(_brandTokens);
+    if (left.isEmpty || right.isEmpty) return false;
+    return left.length == right.length && left.containsAll(right);
+  }
+
+  /// Finds the `catalog_options` row for [option]. Exact names win; a label
+  /// that only differs by its brand prefix also matches, so the details shown
+  /// always describe the same model.
+  KatalogItem? _catalogItemFor(String option) {
+    final exact = _catalogItems[_optionKey(option)];
+    if (exact != null) return exact;
+    for (final item in _catalogItems.values) {
+      if (_sameItemName(option, item.namaPilihan)) return item;
+    }
+    return null;
+  }
+
+  /// Specifications bundled in `alternatives_catalog.json` for [option]; only
+  /// used when the catalog has no row for it.
+  Map<String, String>? _bundledSpecsFor(String option) {
+    final exact = _optionSpecs[option];
+    if (exact != null) return exact;
+    for (final entry in _optionSpecs.entries) {
+      if (_sameItemName(option, entry.key)) return entry.value;
+    }
+    return null;
+  }
+
+  /// Loads the `catalog_options` rows of [subcategory] from Supabase.
+  Future<void> _loadCatalogOptions(String subcategory) async {
+    final repository = Provider.of<KatalogRepository?>(context, listen: false);
+    if (repository == null) return;
+
+    setState(() {
+      _isLoadingCatalogOptions = true;
+      _catalogOptionsError = null;
+    });
+    try {
+      var items = await repository.getBySubKategori(subcategory);
+      if (items.isEmpty) {
+        // The stored subcategory name may differ in casing; match locally.
+        final all = await repository.getKatalog();
+        items = all
+            .where(
+              (item) =>
+                  item.namaSubKategori.toLowerCase() ==
+                  subcategory.toLowerCase(),
+            )
+            .toList();
+      }
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _catalogItems.clear();
+        for (final item in items) {
+          _catalogItems[_optionKey(item.namaPilihan)] = item;
+        }
+        _isLoadingCatalogOptions = false;
+      });
+    } catch (error) {
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _isLoadingCatalogOptions = false;
+        _catalogOptionsError = 'Could not load item details: $error';
+      });
+    }
+  }
+
+  String _attributeLabel(String key) {
+    final text = key.trim().replaceAll(RegExp(r'[_-]+'), ' ');
+    if (text.isEmpty) return text;
+    return text
+        .split(' ')
+        .where((word) => word.isNotEmpty)
+        .map((word) => word[0].toUpperCase() + word.substring(1))
+        .join(' ');
+  }
+
+  /// Formats the catalog price with thousand separators.
+  String _formatCatalogPrice(KatalogItem item) {
+    final harga = item.harga;
+    if (harga == null) return '-';
+    final isWhole = harga.truncateToDouble() == harga;
+    final raw = isWhole ? harga.toStringAsFixed(0) : harga.toStringAsFixed(2);
+    final parts = raw.split('.');
+    final grouped = parts.first.replaceAllMapped(
+      RegExp(r'(\d)(?=(\d{3})+$)'),
+      (match) => '${match[1]}.',
+    );
+    final amount = parts.length > 1 ? '$grouped.${parts[1]}' : grouped;
+    final currency = (item.mataUang ?? '').trim();
+    return currency.isEmpty ? amount : '$currency $amount';
+  }
+
+  void _toggleTapOption(String option) {
+    setState(() {
+      if (_tappedOptions.contains(option)) {
+        _tappedOptions.remove(option);
+      } else {
+        _tappedOptions.add(option);
+      }
+    });
+  }
+
+  void _addTappedOptions() {
+    final tappedOptions = List<String>.of(_tappedOptions);
+    setState(() {
+      _tappedOptions.clear();
+    });
+    _addOptions(tappedOptions);
+  }
+
+  void _showAddCriteriaDialog() {
+    if (_selectedCategory == null || _selectedSubcategory == null) {
+      _showPersonalOptionMessage(
+        'Select a category and subcategory before adding a criterion.',
+      );
+      return;
+    }
+    _newCriteriaController.clear();
+    var isSaving = false;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSpacing.dialogRadius),
+          ),
+          title: Text(
+            'Add New Criteria',
+            style: AppTypography.sectionInnerTitle.copyWith(
+              color: AppColors.textPurple,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const Key('add-criteria-name'),
+                controller: _newCriteriaController,
+                autofocus: true,
+                enabled: !isSaving,
+                decoration: InputDecoration(
+                  hintText: 'Enter criteria name (e.g., Price, Quality)',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                    borderSide: const BorderSide(color: AppColors.primary88),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.md,
+                  ),
+                ),
+                onSubmitted: (_) => _saveNewCriteria(
+                  dialogContext,
+                  (saving) => setDialogState(() => isSaving = saving),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving
+                  ? null
+                  : () => Navigator.of(dialogContext).pop(),
+              child: Text(
+                'Cancel',
+                style: AppTypography.smallSemibold.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: isSaving
+                  ? null
+                  : () => _saveNewCriteria(
+                      dialogContext,
+                      (saving) => setDialogState(() => isSaving = saving),
+                    ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary88,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.buttonRadius),
+                ),
+              ),
+              child: isSaving
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveNewCriteria(
+    BuildContext dialogContext,
+    void Function(bool isSaving) setDialogSaving,
+  ) async {
+    final name = _newCriteriaController.text.trim();
+    final category = _selectedCategory;
+    final subcategory = _selectedSubcategory;
+    if (name.isEmpty) {
+      _showPersonalOptionMessage('Enter a criterion name.');
+      return;
+    }
+    if (category == null || subcategory == null) {
+      _showPersonalOptionMessage(
+        'Select a category and subcategory before adding a criterion.',
+      );
+      return;
+    }
+    if (_selectedCriteria.keys.any(
+      (criterion) => criterion.toLowerCase() == name.toLowerCase(),
+    )) {
+      _showPersonalOptionMessage('A criterion with this name already exists.');
+      return;
+    }
+
+    final repository = Provider.of<PersonalCriteriaRepository?>(
+      dialogContext,
+      listen: false,
+    );
+    if (repository == null) {
+      _showPersonalOptionMessage(
+        'Personal criteria storage is unavailable. Please try again later.',
+      );
+      return;
+    }
+
+    setState(() {
+      _isSavingPersonalCriteria = true;
+      _personalCriteriaError = null;
+    });
+    setDialogSaving(true);
+    try {
+      final savedName = await repository.addMyCriterion(
+        category: category,
+        subcategory: subcategory,
+        name: name,
+      );
+      if (!mounted) return;
+      setState(() {
+        _personalCriteria.add(savedName);
+        _selectedCriteria[savedName] = false;
+        _isSavingPersonalCriteria = false;
+      });
+      if (dialogContext.mounted) {
+        Navigator.of(dialogContext).pop();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSavingPersonalCriteria = false;
+        _personalCriteriaError = 'Could not save your criterion: $error';
+      });
+      if (dialogContext.mounted) setDialogSaving(false);
+      _showPersonalOptionMessage('Could not save your criterion: $error');
+    }
+  }
+
+  Widget _buildOptionsSection() {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadowLight,
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Enter Your Selection...',
+            style: AppTypography.small.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  decoration: InputDecoration(
+                    hintText: 'Search for options',
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      size: 20,
+                      color: AppColors.textTertiary,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                      borderSide: const BorderSide(color: AppColors.primary88),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              SizedBox(
+                height: 44,
+                child: OutlinedButton(
+                  key: const Key('add-selected-options'),
+                  onPressed: _tappedOptions.isEmpty ? null : _addTappedOptions,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.add,
+                    size: 20,
+                    color: AppColors.textPurple,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          // Available options list - tap to select, then click + to add
+          ..._availableOptions.map((option) {
+            final isAdded = _selectedOptions.contains(option);
+            final isTapped = _tappedOptions.contains(option);
+            final specSummary = _optionSummaryFor(option);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () {
+                        // Tapping an opened option unchecks it and hides the
+                        // detail panel; tapping again shows it.
+                        if (_detailOption == option) {
+                          _hideOptionDetail(option);
+                          return;
+                        }
+                        if (!isAdded && !isTapped) _toggleTapOption(option);
+                        _showOptionDetail(option);
+                      },
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isAdded
+                              ? AppColors.primary20
+                              : (isTapped
+                                    ? AppColors.primary88.withValues(alpha: 0.1)
+                                    : Colors.transparent),
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.inputRadius,
+                          ),
+                          border: Border.all(
+                            color: isAdded
+                                ? AppColors.primary88
+                                : (isTapped
+                                      ? AppColors.primary88
+                                      : AppColors.border),
+                            width: isAdded || isTapped ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    option,
+                                    style: AppTypography.body.copyWith(
+                                      color: isAdded
+                                          ? AppColors.primary88
+                                          : AppColors.textPrimary,
+                                      fontWeight: isAdded
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (isAdded)
+                                  const Icon(
+                                    Icons.check_circle,
+                                    color: AppColors.primary88,
+                                    size: 20,
+                                  )
+                                else if (isTapped)
+                                  const Icon(
+                                    Icons.radio_button_checked,
+                                    color: AppColors.primary88,
+                                    size: 20,
+                                  ),
+                              ],
+                            ),
+                            if (specSummary != null && specSummary.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.info_outline,
+                                      size: 14,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        specSummary,
+                                        style: AppTypography.small.copyWith(
+                                          color: AppColors.textSecondary,
+                                          fontSize: 11,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_detailOption == option) _buildOptionDetail(option),
+                ],
+              ),
+            );
+          }),
+
+          // Manual option input (option not found in catalog)
+          Text(
+            "Option not in the list? Add it manually",
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('personal-option-name'),
+                  controller: _manualOptionController,
+                  autofocus: false,
+                  decoration: InputDecoration(
+                    hintText: 'Type option name (e.g. custom laptop model)',
+                    prefixIcon: const Icon(
+                      Icons.edit,
+                      size: 20,
+                      color: AppColors.textTertiary,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                      borderSide: const BorderSide(color: AppColors.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                      borderSide: const BorderSide(color: AppColors.primary88),
+                    ),
+                  ),
+                  onSubmitted: (_) => _addManualOption(),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              SizedBox(
+                height: 44,
+                child: OutlinedButton(
+                  key: const Key('add-personal-option'),
+                  onPressed:
+                      _manualOptionController.text.trim().isEmpty ||
+                          _isSavingPersonalOption
+                      ? null
+                      : _addManualOption,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.inputRadius,
+                      ),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.add,
+                    size: 20,
+                    color: AppColors.textPurple,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          if (_isLoadingPersonalOptions) ...[
+            const Center(child: CircularProgressIndicator()),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          if (_personalOptionsError != null) ...[
+            Text(
+              _personalOptionsError!,
+              style: AppTypography.small.copyWith(color: AppColors.error80),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+
+          // Saved options are private and scoped to the current account.
+          if (_personalOptions.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.primary20,
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.person_outline,
+                        color: AppColors.primary88,
+                        size: 18,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          'My saved options (${_selectedSubcategory ?? ''})',
+                          style: AppTypography.smallSemibold.copyWith(
+                            color: AppColors.primary88,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Only you can see these options. They are saved under '
+                    'this subcategory in your account.',
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  ..._personalOptions.map((option) {
+                    final isSelected = _selectedOptions.contains(option.name);
+                    final summary = _optionSummaryFor(option.name);
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceLight,
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.inputRadius,
+                        ),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.person_outline,
+                                      size: 16,
+                                      color: AppColors.primary88,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    Expanded(
+                                      child: Text(
+                                        option.name,
+                                        style: AppTypography.sectionInnerTitle
+                                            .copyWith(
+                                              color: AppColors.textPrimary,
+                                            ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (isSelected)
+                                const Icon(
+                                  Icons.check_circle,
+                                  color: AppColors.primary88,
+                                  size: 20,
+                                )
+                              else
+                                IconButton(
+                                  key: Key(
+                                    'select-personal-option-${option.id}',
+                                  ),
+                                  onPressed: () =>
+                                      _addManualOptionToSelection(option.name),
+                                  icon: const Icon(
+                                    Icons.add_circle_outline,
+                                    color: AppColors.textPurple,
+                                    size: 20,
+                                  ),
+                                ),
+                              IconButton(
+                                key: Key('edit-personal-option-${option.id}'),
+                                tooltip: 'Edit ${option.name}',
+                                onPressed: () => _editPersonalOption(option),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                              IconButton(
+                                key: Key('delete-personal-option-${option.id}'),
+                                tooltip: 'Delete ${option.name}',
+                                onPressed: () => _deletePersonalOption(option),
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: AppColors.error80,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (summary != null && summary.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              summary,
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+
+          // Selected options count
+          if (_selectedOptions.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.primary20,
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+              ),
+              child: Text(
+                'Options Compared (${_selectedOptions.length})',
+                style: AppTypography.sectionInnerTitle.copyWith(
+                  color: AppColors.primary88,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // Selected options with remove button
+            ..._selectedOptions.map((option) {
+              final isManual = _personalOptionByName(option) != null;
+              final specs = _optionSpecs[option];
+              final specSummary = specs != null && _selectedSubcategory != null
+                  ? _specSummaryForSubcategory(specs, _selectedSubcategory!)
+                  : null;
+              return Container(
+                margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceLight,
+                  borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              if (isManual)
+                                const Icon(
+                                  Icons.person_add,
+                                  size: 16,
+                                  color: AppColors.warning80,
+                                ),
+                              if (isManual)
+                                const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Text(
+                                  option,
+                                  style: AppTypography.sectionInnerTitle,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => _removeOption(option),
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: AppColors.error80,
+                            size: 20,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (specSummary != null && specSummary.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.info_outline,
+                            size: 14,
+                            color: AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              specSummary,
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                                fontSize: 11,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCriteriaCheckboxes() {
+    return Column(
+      children: [
+        ..._selectedCriteria.entries.map((entry) {
+          return CheckboxListTile(
+            value: entry.value,
+            onChanged: (value) => _toggleCriteria(entry.key),
+            title: Text(entry.key, style: AppTypography.body),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            activeColor: AppColors.primary88,
+            checkColor: Colors.white,
+          );
+        }),
+        const SizedBox(height: AppSpacing.sm),
+      ],
+    );
+  }
+
+  Widget _buildPrioritySliders() {
+    // Hanya kriteria yang dicentang yang masuk ke set prioritas; kriteria baru
+    // yang belum dicentang tidak boleh muncul di sini.
+    final activePriorities = _priorities.entries.where(
+      (entry) => _selectedCriteria[entry.key] ?? false,
+    );
+    if (activePriorities.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Text(
+          'Select at least one criterion to set its priority.',
+          style: AppTypography.small.copyWith(color: AppColors.textSecondary),
+        ),
+      );
+    }
+    return Column(
+      children: activePriorities.map((entry) {
+        final controller = _priorityControllerFor(entry.key);
+        if (controller.text.isEmpty) {
+          controller.text = _formatPriority(entry.value);
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.8),
+              borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+              border: Border.all(color: AppColors.primary40),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    entry.key,
+                    style: AppTypography.body.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                SizedBox(
+                  width: 96,
+                  child: TextField(
+                    key: Key('priority-input-${entry.key}'),
+                    controller: controller,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textAlign: TextAlign.end,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    style: AppTypography.sectionInnerTitle.copyWith(
+                      color: AppColors.primaryDark,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      suffixText: '%',
+                      suffixStyle: AppTypography.smallSemibold.copyWith(
+                        color: AppColors.primaryDark,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      filled: true,
+                      fillColor: AppColors.primary20,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary60,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary60,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary88,
+                          width: 1.4,
+                        ),
+                      ),
+                    ),
+                    onChanged: (value) =>
+                        _updatePriorityFromInput(entry.key, value),
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildPriorityHint() {
+    final remaining = 100 - _totalPriority;
+    final isValid = _isPriorityTotalValid;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Icon(
+            isValid ? Icons.check_circle_outline : Icons.info_outline,
+            size: 16,
+            color: isValid ? AppColors.success80 : AppColors.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              isValid
+                  ? 'The priorities add up to 100%.'
+                  : 'Type each criterion percentage. ${remaining.toStringAsFixed(1)}% remaining to reach 100%.',
+              style: AppTypography.small.copyWith(
+                color: isValid ? AppColors.success80 : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTotalPriority() {
+    final isValid = _isPriorityTotalValid;
+    final totalLabel = isValid
+        ? '100%'
+        : '${_totalPriority.toStringAsFixed(2)}%';
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: isValid ? AppColors.success20 : AppColors.error20,
+        borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+        border: Border.all(
+          color: isValid ? AppColors.success80 : AppColors.error80,
+          width: 2,
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Total',
+            style: AppTypography.sectionTitle.copyWith(
+              color: isValid ? AppColors.success80 : AppColors.error80,
+            ),
+          ),
+          Text(
+            totalLabel,
+            style: AppTypography.sectionTitle.copyWith(
+              color: isValid ? AppColors.success80 : AppColors.error80,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PersonalAlternativeDetailsDialog extends StatefulWidget {
+  const _PersonalAlternativeDetailsDialog({
+    required this.name,
+    required this.criteria,
+    this.initialAttributes = const {},
+    this.isNameEditable = true,
+  });
+
+  final String name;
+  final List<String> criteria;
+  final Map<String, dynamic> initialAttributes;
+  final bool isNameEditable;
+
+  @override
+  State<_PersonalAlternativeDetailsDialog> createState() =>
+      _PersonalAlternativeDetailsDialogState();
+}
+
+class _PersonalAlternativeDetailsDialogState
+    extends State<_PersonalAlternativeDetailsDialog> {
+  late final Map<String, TextEditingController> _controllers;
+  late final TextEditingController _nameController;
+  String? _validationMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.name);
+    _controllers = {
+      for (final criterion in widget.criteria)
+        criterion: TextEditingController(
+          text: widget.initialAttributes[criterion]?.toString() ?? '',
+        ),
+    };
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _save() {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() {
+        _validationMessage = 'Enter an option name.';
+      });
+      return;
+    }
+
+    final missing = _controllers.entries
+        .where((entry) => entry.value.text.trim().isEmpty)
+        .map((entry) => entry.key)
+        .toList();
+    if (missing.isNotEmpty) {
+      setState(() {
+        _validationMessage = 'Complete all fields: ${missing.join(', ')}.';
+      });
+      return;
+    }
+
+    final attributes = <String, dynamic>{};
+    for (final entry in _controllers.entries) {
+      final text = entry.value.text.trim();
+      attributes[entry.key] = double.tryParse(text.replaceAll(',', '')) ?? text;
+    }
+    Navigator.of(
+      context,
+    ).pop(_PersonalAlternativeDetails(name: name, attributes: attributes));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Option details'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const Key('manual-option-name'),
+                controller: _nameController,
+                enabled: widget.isNameEditable,
+                decoration: const InputDecoration(
+                  labelText: 'Option name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const Text(
+                'Enter a value for each criterion in this subcategory.',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              ..._controllers.entries.map(
+                (entry) => Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: TextField(
+                    key: Key('manual-attribute-${entry.key}'),
+                    controller: entry.value,
+                    decoration: InputDecoration(
+                      labelText: entry.key,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ),
+              if (_validationMessage != null) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _validationMessage!,
+                    style: const TextStyle(color: AppColors.error80),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('save-personal-option'),
+          onPressed: _save,
+          child: const Text('Save to My Catalog'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PersonalAlternativeDetails {
+  const _PersonalAlternativeDetails({
+    required this.name,
+    required this.attributes,
+  });
+
+  final String name;
+  final Map<String, dynamic> attributes;
+}
+
+/// Category Card Widget with image asset
+class _CategoryCard extends StatelessWidget {
+  final String label;
+  final String iconAsset;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _CategoryCard({
+    required this.label,
+    required this.iconAsset,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primary20 : Colors.white,
+          borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+          border: Border.all(
+            color: isSelected ? AppColors.primary88 : AppColors.border,
+            width: isSelected ? 2 : 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.shadowLight,
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.shadowLight,
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Image.asset(
+                iconAsset,
+                width: 32,
+                height: 32,
+                errorBuilder: (context, error, stackTrace) {
+                  return Icon(
+                    _getFallbackIcon(label),
+                    size: 32,
+                    color: isSelected
+                        ? AppColors.primary88
+                        : AppColors.textSecondary,
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              label,
+              style: AppTypography.small.copyWith(
+                color: isSelected ? AppColors.primary88 : AppColors.textPrimary,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  IconData _getFallbackIcon(String label) {
+    switch (label) {
+      case 'Technology':
+        return Icons.laptop_mac;
+      case 'Education':
+        return Icons.school;
+      case 'Fashion':
+        return Icons.checkroom;
+      default:
+        return Icons.category;
+    }
+  }
+}
+
+/// Subcategory Chip Widget
+class _SubcategoryChip extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _SubcategoryChip({
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: isSelected ? _getColor(label) : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? Colors.transparent : AppColors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.small.copyWith(
+            color: isSelected ? Colors.white : AppColors.textPrimary,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _getColor(String label) {
+    final colors = [
+      AppColors.primary88,
+      AppColors.categoryEducation,
+      AppColors.secondary80,
+      AppColors.info80,
+      AppColors.categoryTechnology,
+    ];
+    return colors[label.hashCode % colors.length];
+  }
+}
+
+class _DecisionReviewDialog extends StatelessWidget {
+  const _DecisionReviewDialog({
+    required this.category,
+    required this.subcategory,
+    required this.options,
+    required this.criteria,
+    required this.priorities,
+    required this.totalPriority,
+  });
+
+  final String? category;
+  final String? subcategory;
+  final List<String> options;
+  final Map<String, bool> criteria;
+  final Map<String, double> priorities;
+  final double totalPriority;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedCriteria = criteria.entries
+        .where((entry) => entry.value)
+        .map((entry) => entry.key)
+        .toList();
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 620),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(false),
+                  icon: const Icon(Icons.close, color: AppColors.textPurple),
+                ),
+              ),
+              Text(
+                'Almost done! 🎉',
+                style: AppTypography.smallSemibold.copyWith(
+                  color: AppColors.textPurple,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Double-check your choices and priorities before MyChoice calculates your results.',
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const Divider(height: 22),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _ReviewSection(
+                        title: 'Category',
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.laptop_mac,
+                              size: 19,
+                              color: AppColors.textPurple,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                '${category ?? 'Not selected'}  ›  ${subcategory ?? 'Not selected'}',
+                                style: AppTypography.small.copyWith(
+                                  color: AppColors.textPurple,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _ReviewSection(
+                        title: 'Options Compared',
+                        child: options.isEmpty
+                            ? Text(
+                                'No options selected',
+                                style: AppTypography.small.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (
+                                    var index = 0;
+                                    index < options.length;
+                                    index++
+                                  )
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Text(
+                                        '${index + 1}. ${options[index]}',
+                                        style: AppTypography.small.copyWith(
+                                          color: AppColors.textPurple,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                      _ReviewSection(
+                        title: 'Criteria',
+                        child: Column(
+                          children: [
+                            for (final criterion in selectedCriteria)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      criterion,
+                                      style: AppTypography.small.copyWith(
+                                        color: AppColors.textPurple,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${(priorities[criterion] ?? 0).toInt()}%',
+                                      style: AppTypography.small.copyWith(
+                                        color: AppColors.textPurple,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            const Divider(height: 14),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(
+                                  'Total: ${totalPriority.round()}%',
+                                  style: AppTypography.smallSemibold.copyWith(
+                                    color: AppColors.textPurple,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: const Text('Edit Data'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: const Text('Start Calculation'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReviewSection extends StatelessWidget {
+  const _ReviewSection({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: AppTypography.sectionInnerTitle.copyWith(
+            fontSize: 15,
+            color: AppColors.textPurple,
+          ),
+        ),
+        const SizedBox(height: 6),
+        child,
+      ],
+    );
+  }
+}
+
+class _ProcessingDecisionDialog extends StatefulWidget {
+  const _ProcessingDecisionDialog();
+
+  @override
+  State<_ProcessingDecisionDialog> createState() =>
+      _ProcessingDecisionDialogState();
+}
+
+class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
+  static const _steps = [
+    'Reviewing alternative data',
+    'Determining criteria weights',
+    'Performing normalization',
+    'Calculating final scores',
+  ];
+
+  Timer? _timer;
+  int _completedSteps = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 850), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        _completedSteps++;
+        if (_completedSteps == _steps.length) timer.cancel();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isComplete = _completedSteps == _steps.length;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(false),
+                  icon: const Icon(Icons.close, color: AppColors.textPurple),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (!isComplete)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: SizedBox(
+                        width: 19,
+                        height: 19,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.primary88,
+                        ),
+                      ),
+                    )
+                  else
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: Icon(
+                        Icons.check_circle,
+                        color: AppColors.success80,
+                        size: 21,
+                      ),
+                    ),
+                  Text(
+                    'Processing Decisions',
+                    style: AppTypography.sectionInnerTitle.copyWith(
+                      color: AppColors.textPurple,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'MyChoice is comparing options based on your priorities.',
+                textAlign: TextAlign.center,
+                style: AppTypography.small.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 22),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: LinearProgressIndicator(
+                  value: _completedSteps / _steps.length,
+                  minHeight: 12,
+                  backgroundColor: AppColors.primary20,
+                  color: AppColors.primary88,
+                ),
+              ),
+              const SizedBox(height: 22),
+              for (var index = 0; index < _steps.length; index++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        index < _completedSteps
+                            ? Icons.check
+                            : Icons.circle_outlined,
+                        size: 18,
+                        color: index < _completedSteps
+                            ? AppColors.textPurple
+                            : AppColors.primary88,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _steps[index],
+                        style: AppTypography.small.copyWith(
+                          color: AppColors.textPurple,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (isComplete) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Decision Results'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

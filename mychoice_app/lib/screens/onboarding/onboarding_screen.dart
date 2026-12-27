@@ -24,32 +24,36 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       title: 'Welcome to MyChoice',
       subtitle: 'Clarity Before You Decide.',
       description:
-          'MyChoice membantu kamu membandingkan berbagai pilihan berdasarkan kebutuhan, prioritas, dan kondisi kamu.',
-      illustration:
-          'assets/illustrations/onboarding_welcome.png', // Placeholder - Replace with actual illustration
+          'MyChoice helps you compare various choices based on your unique needs, priorities, and conditions.',
+      illustration: 'assets/illustrations/onboarding_welcome.png',
+      // Anjing disambung ke bawah → bottomCenter agar kaki ketemu white card
+      imageScale: 1.2,
+      imageAlignment: Alignment.bottomCenter,
     ),
     OnboardingData(
       title: '🔍 Understand Your Needs',
       subtitle: 'Know What Matters Most',
       description:
-          'Bingung menentukan apa yang paling penting? MyChoice membantu memahami kebutuhan kamu dan menyarankan kriteria yang relevan.',
-      illustration:
-          'assets/illustrations/onboarding_understand.png', // Placeholder
+          'Not sure what matters most? MyChoice helps you understand your needs and suggests relevant criteria.',
+      illustration: 'assets/illustrations/onboarding_understand.png',
+      // Icon terlalu besar → dikecilkan
+      imageScale: 0.72,
     ),
     OnboardingData(
       title: '⚖️ Compare Your Options',
       subtitle: 'Compare Without the Confusion',
       description:
-          'Bandingkan beberapa pilihan berdasarkan kriteria yang benar-benar penting buat kamu.',
-      illustration:
-          'assets/illustrations/onboarding_compare.png', // Placeholder
+          'Compare multiple options side-by-side based on the criteria that truly matter to you.',
+      illustration: 'assets/illustrations/onboarding_compare.png',
     ),
     OnboardingData(
       title: '✨ Understand the Result',
       subtitle: 'You Decide. MyChoice Helps.',
       description:
-          'MyChoice memberikan hasil berdasarkan data dan prioritasmu, menjelaskan alasannya, dan membantu melihat kemungkinan hasil jika prioritasmu berubah.',
-      illustration: 'assets/illustrations/onboarding_result.png', // Placeholder
+          'MyChoice delivers data-driven results tailored to your priorities, explains the reasoning, and shows how outcomes shift if your priorities change.',
+      illustration: 'assets/illustrations/onboarding_result.png',
+      // Icon terlalu besar → dikecilkan
+      imageScale: 0.72,
     ),
   ];
 
@@ -84,7 +88,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   void _navigateToAuth() {
-    Navigator.of(context).pushReplacementNamed('/login');
+    Navigator.of(context).pushReplacementNamed('/guest-home');
   }
 
   @override
@@ -222,21 +226,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           flex: _currentPage == 0 ? 1 : 1,
                           child: ElevatedButton(
                             onPressed: _nextPage,
-                            child: Text(
-                              isLastPage ? "Let's Get Started" : 'Next',
-                              style: AppTypography.buttonLarge,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                isLastPage ? "Let's Get Started" : 'Next',
+                                style: AppTypography.buttonLarge,
+                                maxLines: 1,
+                              ),
                             ),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.sm),
-                    TextButton.icon(
-                      onPressed: () =>
-                          Navigator.of(context).pushNamed('/public-catalog'),
-                      icon: const Icon(Icons.explore_outlined),
-                      label: const Text('Jelajahi katalog tanpa login'),
-                    ),
                   ],
                 ),
               ),
@@ -254,11 +256,17 @@ class OnboardingData {
   final String subtitle;
   final String description;
   final String illustration;
+  /// Scale multiplier applied to the base imageSize (default 1.0)
+  final double imageScale;
+  /// Alignment of the image within its container (default center)
+  final Alignment imageAlignment;
 
   const OnboardingData({
     required this.title,
     required this.subtitle,
     required this.description,
     required this.illustration,
+    this.imageScale = 1.0,
+    this.imageAlignment = Alignment.center,
   });
 }
