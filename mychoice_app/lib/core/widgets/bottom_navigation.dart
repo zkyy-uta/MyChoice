@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
@@ -39,7 +41,7 @@ class BottomNavigation extends StatelessWidget {
               Expanded(
                 child: _NavBarItem(
                   icon: Icons.home,
-                  label: 'Home',
+                  label: context.tr('Home'),
                   isSelected: selectedIndex == 0,
                   onTap: () => onSelected(0),
                 ),
@@ -47,7 +49,7 @@ class BottomNavigation extends StatelessWidget {
               Expanded(
                 child: _NavBarItem(
                   icon: Icons.add_circle_outline,
-                  label: 'Decision',
+                  label: context.tr('Decision'),
                   isSelected: selectedIndex == 1,
                   onTap: () => onSelected(1),
                 ),
@@ -55,7 +57,7 @@ class BottomNavigation extends StatelessWidget {
               Expanded(
                 child: _NavBarItem(
                   icon: Icons.bar_chart,
-                  label: 'Insight',
+                  label: context.tr('Insight'),
                   isSelected: selectedIndex == 2,
                   onTap: () => onSelected(2),
                 ),
@@ -63,7 +65,7 @@ class BottomNavigation extends StatelessWidget {
               Expanded(
                 child: _NavBarItem(
                   icon: Icons.history,
-                  label: 'History',
+                  label: context.tr('History'),
                   isSelected: selectedIndex == 3,
                   onTap: () => onSelected(3),
                 ),
@@ -71,7 +73,7 @@ class BottomNavigation extends StatelessWidget {
               Expanded(
                 child: _NavBarItem(
                   icon: Icons.person_outline,
-                  label: 'Profile',
+                  label: context.tr('Profile'),
                   isSelected: selectedIndex == 4,
                   onTap: () => onSelected(4),
                 ),

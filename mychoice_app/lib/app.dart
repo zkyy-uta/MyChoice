@@ -1,9 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
+import 'core/localization/app_language.dart';
+import 'core/localization/language_controller.dart';
 import 'core/routes/app_routes.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/data/repositories/supabase_auth_repository.dart';
@@ -59,9 +62,14 @@ final GlobalKey<ScaffoldMessengerState> appScaffoldMessengerKey =
 /// MyChoice App
 /// Main application widget with routing and theme configuration
 class MyChoiceApp extends StatefulWidget {
-  const MyChoiceApp({super.key, this.initialPasswordRecovery = false});
+  const MyChoiceApp({
+    super.key,
+    this.initialPasswordRecovery = false,
+    this.languageController,
+  });
 
   final bool initialPasswordRecovery;
+  final LanguageController? languageController;
 
   @override
   State<MyChoiceApp> createState() => _MyChoiceAppState();
@@ -69,6 +77,8 @@ class MyChoiceApp extends StatefulWidget {
 
 class _MyChoiceAppState extends State<MyChoiceApp> {
   late final StreamSubscription<supabase.AuthState> _authSubscription;
+  late final LanguageController _languageController =
+      widget.languageController ?? LanguageController();
   AuthProvider? _authProvider;
 
   @override
@@ -77,6 +87,11 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
     _authSubscription = supabase.Supabase.instance.client.auth.onAuthStateChange
         .listen(
           (authState) {
+            // Switch the language scope: account key when signed in, guest
+            // device key when signed out.
+            unawaited(
+              _languageController.updateUser(authState.session?.user.id),
+            );
             if (authState.event == supabase.AuthChangeEvent.passwordRecovery) {
               if (_authProvider?.isPasswordResetCodeVerified == true) {
                 return;
@@ -265,19 +280,32 @@ class _MyChoiceAppState extends State<MyChoiceApp> {
         ChangeNotifierProvider<ComparisonProvider>(
           create: (_) => ComparisonProvider(),
         ),
+        // App language (guest device key / per-account key)
+        ChangeNotifierProvider<LanguageController>.value(
+          value: _languageController,
+        ),
       ],
-      child: MaterialApp(
-        title: 'MyChoice',
-        debugShowCheckedModeBanner: false,
-        scaffoldMessengerKey: appScaffoldMessengerKey,
-        navigatorKey: appNavigatorKey,
-        builder: (context, child) {
-          _authProvider = context.read<AuthProvider>();
-          return child!;
+      child: Consumer<LanguageController>(
+        builder: (context, languageController, _) {
+          return AppLanguageScope(
+            language: languageController.language,
+            child: MaterialApp(
+              title: 'MyChoice',
+              debugShowCheckedModeBanner: false,
+              scaffoldMessengerKey: appScaffoldMessengerKey,
+              navigatorKey: appNavigatorKey,
+              builder: (context, child) {
+                _authProvider = context.read<AuthProvider>();
+                return child!;
+              },
+              theme: AppTheme.lightTheme,
+              initialRoute: widget.initialPasswordRecovery
+                  ? '/reset-password'
+                  : '/',
+              routes: buildAppRoutes(),
+            ),
+          );
         },
-        theme: AppTheme.lightTheme,
-        initialRoute: widget.initialPasswordRecovery ? '/reset-password' : '/',
-        routes: buildAppRoutes(),
       ),
     );
   }

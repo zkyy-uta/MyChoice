@@ -1,7 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:provider/provider.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
@@ -282,7 +284,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
           borderRadius: BorderRadius.circular(AppSpacing.dialogRadius),
         ),
         title: Text(
-          'Add New Criteria',
+          context.tr('Add New Criteria'),
           style: AppTypography.sectionInnerTitle.copyWith(
             color: AppColors.textPurple,
             fontWeight: FontWeight.w700,
@@ -296,7 +298,9 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
               controller: _newCriteriaController,
               autofocus: true,
               decoration: InputDecoration(
-                hintText: 'Enter criteria name (e.g., Price, Quality)',
+                hintText: context.tr(
+                  'Enter criteria name (e.g., Price, Quality)',
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
                   borderSide: const BorderSide(color: AppColors.border),
@@ -318,7 +322,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: Text(
-              'Cancel',
+              context.tr('Cancel'),
               style: AppTypography.smallSemibold.copyWith(
                 color: AppColors.textSecondary,
               ),
@@ -333,7 +337,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
                 borderRadius: BorderRadius.circular(AppSpacing.buttonRadius),
               ),
             ),
-            child: const Text('Add'),
+            child: Text(context.tr('Add')),
           ),
         ],
       ),
@@ -360,9 +364,10 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
     if (!auth.isAuthenticated) {
       await AuthenticationGateDialog.show(
         context,
-        title: 'Sign In Required',
-        message:
-            'You are currently in Guest mode. Please sign in or create an account first to create and save your decisions.',
+        title: context.tr('Sign In Required'),
+        message: context.tr(
+          'You are currently in Guest mode. Please sign in or create an account first to create and save your decisions.',
+        ),
       );
       return;
     }
@@ -433,7 +438,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
             icon: const Icon(Icons.arrow_back, color: AppColors.textPurple),
           ),
           title: Text(
-            'Create New Decision',
+            context.tr('Create New Decision'),
             style: AppTypography.sectionTitle.copyWith(
               color: AppColors.textPurple,
               fontWeight: FontWeight.w800,
@@ -450,7 +455,9 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
             children: [
               // Subtitle
               Text(
-                'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
+                context.tr(
+                  'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
+                ),
                 style: AppTypography.small.copyWith(
                   color: AppColors.textSecondary,
                 ),
@@ -459,30 +466,32 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
               const SizedBox(height: AppSpacing.xxl),
 
               // 1. Choose Category
-              _buildSectionTitle('Choose Category'),
+              _buildSectionTitle(context.tr('Choose Category')),
               const SizedBox(height: AppSpacing.md),
               _buildCategoryCards(),
               const SizedBox(height: AppSpacing.xxl),
 
               // 2. Choose Subcategory
               if (_selectedCategory != null) ...[
-                _buildSectionTitle('Choose Subcategory'),
+                _buildSectionTitle(context.tr('Choose Subcategory')),
                 const SizedBox(height: AppSpacing.md),
                 _buildSubcategoryChips(),
                 const SizedBox(height: AppSpacing.xxl),
               ],
 
               // 3. Options Compared
-              _buildSectionTitle('Options Compared'),
+              _buildSectionTitle(context.tr('Options Compared')),
               const SizedBox(height: AppSpacing.md),
               _buildOptionsSection(),
               const SizedBox(height: AppSpacing.xxl),
 
               // 4. Criteria
-              _buildSectionTitle('Criteria'),
+              _buildSectionTitle(context.tr('Criteria')),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Suggested criteria for comparing your options:',
+                context.tr(
+                  'Suggested criteria for comparing your options:',
+                ),
                 style: AppTypography.small.copyWith(
                   color: AppColors.textSecondary,
                 ),
@@ -513,7 +522,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'Add Criteria',
+                        context.tr('Add Criteria'),
                         style: AppTypography.buttonMedium.copyWith(
                           color: AppColors.textPurple,
                         ),
@@ -525,10 +534,12 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
               const SizedBox(height: AppSpacing.xxl),
 
               // 5. Set Priorities
-              _buildSectionTitle('Set Priorities'),
+              _buildSectionTitle(context.tr('Set Priorities')),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Determine how important each criterion is. The total weight must add up to 100%',
+                context.tr(
+                  'Determine how important each criterion is. The total weight must add up to 100%',
+                ),
                 style: AppTypography.small.copyWith(
                   color: AppColors.textSecondary,
                 ),
@@ -555,7 +566,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
                     ),
                   ),
                   child: Text(
-                    'Make a Decision',
+                    context.tr('Make a Decision'),
                     style: AppTypography.buttonLarge,
                   ),
                 ),
@@ -639,7 +650,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Enter Your Selection...',
+            context.tr('Enter Your Selection...'),
             style: AppTypography.small.copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -648,7 +659,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
               Expanded(
                 child: TextField(
                   decoration: InputDecoration(
-                    hintText: 'Search for options',
+                    hintText: context.tr('Search for options'),
                     prefixIcon: const Icon(
                       Icons.search,
                       size: 20,
@@ -782,7 +793,9 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
                 borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
               ),
               child: Text(
-                'Options Compared (${_selectedOptions.length})',
+                context.isIndonesian
+                    ? 'Pilihan yang Dibandingkan (${_selectedOptions.length})'
+                    : 'Options Compared (${_selectedOptions.length})',
                 style: AppTypography.sectionInnerTitle.copyWith(
                   color: AppColors.primary88,
                 ),
@@ -901,7 +914,7 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            'Total',
+            context.tr('Total'),
             style: AppTypography.sectionTitle.copyWith(
               color: isValid ? AppColors.success80 : AppColors.error80,
             ),

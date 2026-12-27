@@ -120,6 +120,88 @@ void main() {
     expect(explanation.source, DecisionExplanationSource.template);
     expect(template.lastSignature, 'price=30|ram=70');
   });
+
+  test('Indonesian template and narrative follow the selected language', () async {
+    final fixture = _fixture();
+    final template = _FakeTemplateRepository(
+      '{{summary}} {{head_to_head}} For a laptop, the weighted balance '
+      'between price, memory, storage, processor class, battery life and '
+      'weight decides the result, and {{top}} keeps the best balance of those '
+      'points. {{key_insight}}',
+    );
+    final service = DecisionExplanationService(
+      templateRepository: template,
+      aiService: _FakeAiService(configured: true, text: 'AI answer'),
+    );
+
+    final explanation = await service.prepare(
+      result: fixture.result,
+      matrix: fixture.matrix,
+      criteriaMap: fixture.criteriaMap,
+      weights: fixture.weights,
+      category: 'Technology',
+      subcategory: 'Laptop',
+      indonesian: true,
+    );
+
+    expect(explanation.source, DecisionExplanationSource.template);
+    expect(explanation.text, contains('Perhitungan SAW'));
+    expect(explanation.text, contains('Untuk laptop'));
+    expect(explanation.text, contains('keseimbangan bobot antara harga'));
+    expect(explanation.text, isNot(contains('For a laptop')));
+    expect(explanation.text, isNot(contains('{{')));
+  });
+
+  test('AI explanation is asked for Indonesian when language is Indonesian', () async {
+    final fixture = _fixture();
+    final ai = _FakeAiService(configured: true, text: 'Jawaban AI');
+    final service = DecisionExplanationService(
+      templateRepository: _FakeTemplateRepository(null),
+      aiService: ai,
+    );
+
+    final explanation = await service.prepare(
+      result: fixture.result,
+      matrix: fixture.matrix,
+      criteriaMap: fixture.criteriaMap,
+      weights: fixture.weights,
+      category: 'Technology',
+      subcategory: 'Smartphone',
+      indonesian: true,
+    );
+
+    expect(explanation.source, DecisionExplanationSource.ai);
+    expect(ai.lastIndonesian, isTrue);
+  });
+
+  test('cache keeps Indonesian and English explanations separate', () async {
+    final fixture = _fixture();
+    final template = _FakeTemplateRepository(
+      '{{top}} scored {{top_score}}. {{summary}}',
+    );
+    final service = DecisionExplanationService(
+      templateRepository: template,
+      aiService: _FakeAiService(configured: true, text: 'AI answer'),
+    );
+
+    Future<String> run({required bool indonesian}) async {
+      final explanation = await service.prepare(
+        result: fixture.result,
+        matrix: fixture.matrix,
+        criteriaMap: fixture.criteriaMap,
+        weights: fixture.weights,
+        category: 'Technology',
+        subcategory: 'Tablet',
+        indonesian: indonesian,
+      );
+      return explanation.text;
+    }
+
+    final english = await run(indonesian: false);
+    final indonesianText = await run(indonesian: true);
+    expect(english, contains('The SAW calculation'));
+    expect(indonesianText, contains('Perhitungan SAW'));
+  });
 }
 
 class _FakeTemplateRepository implements DecisionExplanationTemplateRepository {
@@ -151,6 +233,7 @@ class _FakeAiService extends AiAnalysisService {
   final String text;
   final bool fail;
   int calls = 0;
+  bool? lastIndonesian;
 
   @override
   bool get isConfigured => configured;
@@ -163,8 +246,10 @@ class _FakeAiService extends AiAnalysisService {
     required Map<String, double> weights,
     required String category,
     required String subcategory,
+    bool indonesian = false,
   }) async {
     calls++;
+    lastIndonesian = indonesian;
     if (fail) throw const AiAnalysisException('boom');
     return text;
   }

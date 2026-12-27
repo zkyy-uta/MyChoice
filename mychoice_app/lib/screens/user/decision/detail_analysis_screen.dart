@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/app_language.dart';
+import 'package:mychoice_app/core/localization/localized_text.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -52,7 +54,7 @@ class DetailAnalysisScreen extends StatelessWidget {
   static const purple = AppColors.primary88;
   static const darkPurple = AppColors.textPurple;
 
-  DecisionNarrative? get _narrative {
+  DecisionNarrative? _narrative(bool indonesian) {
     final result = sawResult;
     final criteria = criteriaMap;
     if (result == null || criteria == null) return null;
@@ -62,6 +64,7 @@ class DetailAnalysisScreen extends StatelessWidget {
       weights: weights ?? const {},
       matrix: matrix,
       excludedCriteria: excludedCriteria,
+      indonesian: indonesian,
     );
   }
 
@@ -84,6 +87,9 @@ class DetailAnalysisScreen extends StatelessWidget {
   }
 
   Widget _buildScreen(BuildContext context, DecisionExplanationState state) {
+    final narrative = _narrative(
+      AppLanguageScope.of(context) == AppLanguage.indonesian,
+    );
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: MobileBackground(
@@ -95,7 +101,7 @@ class DetailAnalysisScreen extends StatelessWidget {
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(27, 22, 27, 20),
-                  child: _buildContent(state),
+                  child: _buildContent(state, narrative),
                 ),
               ),
               Padding(
@@ -144,8 +150,10 @@ class DetailAnalysisScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildContent(DecisionExplanationState state) {
-    final narrative = _narrative;
+  Widget _buildContent(
+    DecisionExplanationState state,
+    DecisionNarrative? narrative,
+  ) {
     final explanation = state.explanation;
     final topName =
         narrative?.topName ??

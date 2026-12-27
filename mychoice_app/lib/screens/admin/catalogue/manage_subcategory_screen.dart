@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:provider/provider.dart';
 
 import '../../../features/admin_catalog/domain/entities/admin_catalog_data.dart';
@@ -2243,7 +2245,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
                       ],
                     ),
                     child: const Icon(
-                      Icons.auto_awesome_rounded,
+                      Icons.playlist_add_rounded,
                       color: _dark,
                       size: 18,
                     ),
@@ -2478,7 +2480,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
                   ],
                 ),
                 child: const Icon(
-                  Icons.auto_awesome_rounded,
+                  Icons.playlist_add_rounded,
                   color: _dark,
                   size: 18,
                 ),
@@ -2581,7 +2583,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
             textInputAction: TextInputAction.done,
             style: const TextStyle(color: _dark, fontSize: 12),
             decoration: InputDecoration(
-              hintText: 'e.g. hours, GB, years',
+              hintText: context.tr('e.g. hours, GB, years'),
               hintStyle: const TextStyle(color: _sheetHint, fontSize: 12),
               filled: true,
               fillColor: const Color(0xFFF0EFF8),
@@ -3369,7 +3371,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
                     const SizedBox(height: 6),
                     _sheetTextField(
                       controller: nameController,
-                      hintText: 'Enter criteria name',
+                      hintText: context.tr('Enter criteria name'),
                       textCapitalization: TextCapitalization.words,
                     ),
                     const SizedBox(height: 14),
@@ -3407,7 +3409,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
                     const SizedBox(height: 6),
                     _sheetTextField(
                       controller: unitController,
-                      hintText: 'e.g. hours, GB, years',
+                      hintText: context.tr('e.g. hours, GB, years'),
                     ),
                   ],
                 ),
@@ -3518,7 +3520,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
                     const SizedBox(height: 6),
                     _sheetTextField(
                       controller: nameController,
-                      hintText: 'e.g ASUS Vivobook 14',
+                      hintText: context.tr('e.g ASUS Vivobook 14'),
                       textCapitalization: TextCapitalization.words,
                     ),
                     if (existing != null) ...[

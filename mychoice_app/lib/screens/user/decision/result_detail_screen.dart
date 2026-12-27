@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_result.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/calculation_breakdown.dart';

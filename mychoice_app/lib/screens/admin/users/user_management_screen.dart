@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/models/admin_user.dart';
@@ -174,7 +176,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                       onChanged: (_) => setState(() {}),
                       textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
-                        hintText: 'Search name, email, or ID',
+                        hintText: context.tr('Search name, email, or ID'),
                         prefixIcon: const Icon(
                           Icons.search,
                           color: AppColors.primaryDark,
@@ -706,7 +708,7 @@ class _UserDetailsDialogState extends State<_UserDetailsDialog> {
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _role,
-              decoration: const InputDecoration(labelText: 'Account role'),
+              decoration: InputDecoration(labelText: context.tr('Account role')),
               items: const [
                 DropdownMenuItem(value: 'user', child: Text('User')),
                 DropdownMenuItem(value: 'admin', child: Text('Admin')),
@@ -720,7 +722,7 @@ class _UserDetailsDialogState extends State<_UserDetailsDialog> {
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: _plan,
-              decoration: const InputDecoration(labelText: 'Subscription plan'),
+              decoration: InputDecoration(labelText: context.tr('Subscription plan')),
               items: const [
                 DropdownMenuItem(value: 'basic', child: Text('Basic')),
                 DropdownMenuItem(value: 'premium', child: Text('Premium')),

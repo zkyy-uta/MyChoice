@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:provider/provider.dart';
 
 import '../../../features/auth/presentation/providers/auth_provider.dart';
@@ -15,20 +17,22 @@ class ProfileScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Account?'),
-        content: const Text(
-          'Your account and all associated decision data will be permanently deleted. '
-          'This action cannot be undone.',
+        title: Text(dialogContext.tr('Delete Account?')),
+        content: Text(
+          dialogContext.tr(
+            'Your account and all associated decision data will be permanently deleted. '
+            'This action cannot be undone.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(dialogContext.tr('Cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: TextButton.styleFrom(foregroundColor: AppColors.error80),
-            child: const Text('Delete Account'),
+            child: Text(dialogContext.tr('Delete Account')),
           ),
         ],
       ),
@@ -73,7 +77,10 @@ class ProfileScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          title: Text('My Profile', style: AppTypography.appBarTitle),
+          title: Text(
+            context.tr('My Profile'),
+            style: AppTypography.appBarTitle,
+          ),
           centerTitle: true,
         ),
         body: ListView(
@@ -106,24 +113,24 @@ class ProfileScreen extends StatelessWidget {
             Center(child: Text(user?.email ?? '', style: AppTypography.small)),
             const SizedBox(height: AppSpacing.xl),
             _ProfileSection(
-              title: 'ACCOUNT',
+              title: context.tr('ACCOUNT'),
               children: [
                 _ProfileOption(
                   icon: Icons.person_outline,
-                  title: 'Personal Information',
+                  title: context.tr('Personal Information'),
                   onTap: () => Navigator.of(
                     context,
                   ).pushNamed('/profile/personal-information'),
                 ),
                 _ProfileOption(
                   icon: Icons.shield_outlined,
-                  title: 'Security',
+                  title: context.tr('Security'),
                   onTap: () =>
                       Navigator.of(context).pushNamed('/profile/security'),
                 ),
                 _ProfileOption(
                   icon: Icons.workspace_premium_outlined,
-                  title: 'Premium Plan',
+                  title: context.tr('Premium Plan'),
                   onTap: () =>
                       Navigator.of(context).pushNamed('/profile/premium-plan'),
                 ),
@@ -131,40 +138,40 @@ class ProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xl),
             _ProfileSection(
-              title: 'PREFERENCES',
+              title: context.tr('PREFERENCES'),
               children: [
                 _ProfileOption(
                   icon: Icons.notifications_outlined,
-                  title: 'Notification',
+                  title: context.tr('Notification'),
                   onTap: () =>
                       Navigator.of(context).pushNamed('/profile/notifications'),
                 ),
                 _ProfileOption(
                   icon: Icons.translate,
-                  title: 'Language',
+                  title: context.tr('Language'),
                   onTap: () =>
                       Navigator.of(context).pushNamed('/profile/language'),
                 ),
-                const _UnavailableProfileOption(
+                _UnavailableProfileOption(
                   icon: Icons.palette_outlined,
-                  title: 'Appearance',
+                  title: context.tr('Appearance'),
                 ),
               ],
             ),
             const SizedBox(height: AppSpacing.xl),
             _ProfileSection(
-              title: 'DATA & PRIVACY',
+              title: context.tr('DATA & PRIVACY'),
               children: [
                 _ProfileOption(
                   icon: Icons.analytics_outlined,
-                  title: 'My Decision Data',
+                  title: context.tr('My Decision Data'),
                   onTap: () => Navigator.of(
                     context,
                   ).pushNamed('/profile/my-decision-data'),
                 ),
                 _ProfileOption(
                   icon: Icons.delete_outline,
-                  title: 'Delete Account',
+                  title: context.tr('Delete Account'),
                   iconColor: AppColors.error80,
                   onTap: () => _deleteAccount(context),
                 ),
@@ -189,7 +196,7 @@ class ProfileScreen extends StatelessWidget {
                 },
                 icon: const Icon(Icons.logout, color: AppColors.error80),
                 label: Text(
-                  'Log out',
+                  context.tr('Log out'),
                   style: AppTypography.buttonMedium.copyWith(
                     color: AppColors.error80,
                   ),

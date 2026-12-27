@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:flutter/services.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
+import 'package:mychoice_app/core/localization/app_language.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
@@ -22,6 +25,7 @@ import 'package:mychoice_app/features/katalog/domain/repositories/katalog_reposi
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_repository.dart';
 import 'package:mychoice_app/features/decision_engine/data/datasources/saw_calculator.dart';
+import 'package:mychoice_app/features/decision_engine/data/services/ai_weight_suggestion_service.dart';
 import 'package:mychoice_app/features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_computation.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/criterion_analysis_policy.dart';
@@ -76,6 +80,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   final TextEditingController _newCriteriaController = TextEditingController();
   final Map<String, bool> _selectedCriteria = {};
   final Map<String, double> _priorities = {};
+  // Kunci kuota AI Suggestion untuk keputusan yang sedang dibuat.
+  late final String _aiSuggestionKey = newDecisionKey();
   // Numeric priority inputs (mobile-friendly, no dragging).
   final Map<String, TextEditingController> _priorityControllers = {};
   final List<String> _personalCriteria = [];
@@ -502,7 +508,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   List<String> get _criteriaForPersonalOption {
     final criteria = <String>[];
     final subcategory = _selectedSubcategory;
-    final defaults = subcategory == null ? null : _criteriaLabelsFor(subcategory);
+    final defaults = subcategory == null
+        ? null
+        : _criteriaLabelsFor(subcategory);
     for (final criterion in defaults ?? const <String>[]) {
       if (!criteria.contains(criterion)) criteria.add(criterion);
     }
@@ -1448,6 +1456,47 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     _syncPriorityControllers();
   }
 
+  /// Ask the AI for a starting weight for every selected criterion, before
+  /// SAW is calculated. The user can apply or ignore the suggestion.
+  Future<void> _showAiWeightSuggestion() async {
+    final active = _selectedCriteria.entries
+        .where((entry) => entry.value)
+        .map((entry) => entry.key)
+        .toList();
+    if (active.isEmpty) return;
+
+    final suggestion = await showModalBottomSheet<AiWeightSuggestion>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _AiSuggestionSheet(
+        category: _selectedCategory ?? 'General',
+        subcategory: _selectedSubcategory ?? '',
+        criteria: active,
+        isPremium: widget.isPremium,
+        decisionKey: _aiSuggestionKey,
+      ),
+    );
+    if (suggestion == null || !mounted) return;
+
+    setState(() {
+      for (final entry in suggestion.weights) {
+        if (_selectedCriteria[entry.criterion] ?? false) {
+          _priorities[entry.criterion] = entry.weight.toDouble();
+        }
+      }
+    });
+    _syncPriorityControllers();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          context.tr('AI weights applied. You can still edit them.'),
+        ),
+        backgroundColor: AppColors.success80,
+      ),
+    );
+  }
+
   /// Rebalance all active criteria priorities so they total 100%.
   void _rebalancePriorities() {
     final active = _selectedCriteria.entries
@@ -1788,7 +1837,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           appBar: AppBar(
             automaticallyImplyLeading: false,
             title: Text(
-              'Create New Decision',
+              context.tr('Create New Decision'),
               style: AppTypography.appBarTitle,
             ),
             backgroundColor: Colors.transparent,
@@ -1803,7 +1852,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
               children: [
                 // Subtitle
                 Text(
-                  'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
+                  context.tr(
+                    'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
+                  ),
                   style: AppTypography.small.copyWith(
                     color: AppColors.textSecondary,
                   ),
@@ -1812,31 +1863,33 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 const SizedBox(height: AppSpacing.xxl),
 
                 // 1. Choose Category
-                _buildSectionTitle('Choose Category'),
+                _buildSectionTitle(context.tr('Choose Category')),
                 const SizedBox(height: AppSpacing.md),
                 _buildCategoryCards(),
                 const SizedBox(height: AppSpacing.xxl),
 
                 // 2. Choose Subcategory
                 if (_selectedCategory != null) ...[
-                  _buildSectionTitle('Choose Subcategory'),
+                  _buildSectionTitle(context.tr('Choose Subcategory')),
                   const SizedBox(height: AppSpacing.md),
                   _buildSubcategoryChips(),
                   const SizedBox(height: AppSpacing.xxl),
                 ],
 
                 // 3. Options Compared
-                _buildSectionTitle('Options Compared'),
+                _buildSectionTitle(context.tr('Options Compared')),
                 const SizedBox(height: AppSpacing.md),
                 _buildOptionsSection(),
                 const SizedBox(height: AppSpacing.xxl),
 
                 // 4. Criteria
-                _buildSectionTitle('Criteria'),
+                _buildSectionTitle(context.tr('Criteria')),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Suggested criteria for comparing your options. Criteria '
-                  'without a number in the catalog are not listed.',
+                  context.tr(
+                    'Suggested criteria for comparing your options. Criteria '
+                    'without a number in the catalog are not listed.',
+                  ),
                   style: AppTypography.small.copyWith(
                     color: AppColors.textSecondary,
                   ),
@@ -1847,7 +1900,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: Text(
-                      'Select a category and subcategory to add personal criteria.',
+                      context.tr(
+                        'Select a category and subcategory to add personal criteria.',
+                      ),
                       style: AppTypography.small.copyWith(
                         color: AppColors.textSecondary,
                       ),
@@ -1892,7 +1947,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Add Criteria',
+                          context.tr('Add Criteria'),
                           style: AppTypography.buttonMedium.copyWith(
                             color: AppColors.textPurple,
                           ),
@@ -1904,11 +1959,13 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 const SizedBox(height: AppSpacing.xxl),
 
                 // 5. Set Priorities
-                _buildSectionTitle('Set Priorities'),
+                _buildSectionTitle(context.tr('Set Priorities')),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Enter a percentage for each criterion (0-100). The total is '
-                  'checked automatically.',
+                  context.tr(
+                    'Enter a percentage for each criterion (0-100). The total is '
+                    'checked automatically.',
+                  ),
                   style: AppTypography.small.copyWith(
                     color: AppColors.textSecondary,
                   ),
@@ -1916,10 +1973,24 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 const SizedBox(height: AppSpacing.sm),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _distributePrioritiesEvenly,
-                    icon: const Icon(Icons.balance, size: 16),
-                    label: const Text('Split evenly'),
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: AppSpacing.xs,
+                    children: [
+                      TextButton.icon(
+                        onPressed: _distributePrioritiesEvenly,
+                        icon: const Icon(Icons.balance, size: 16),
+                        label: Text(context.tr('Split evenly')),
+                      ),
+                      TextButton.icon(
+                        key: const Key('ai-suggestion-button'),
+                        onPressed: _selectedPrioritiesSelected
+                            ? _showAiWeightSuggestion
+                            : null,
+                        icon: const Icon(Icons.tune_rounded, size: 16),
+                        label: Text(context.tr('AI Suggestion')),
+                      ),
+                    ],
                   ),
                 ),
                 _buildPriorityHint(),
@@ -1947,8 +2018,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                     ),
                     child: Text(
                       _isCheckingDailyDecisionLimit
-                          ? 'Checking limit...'
-                          : 'Make a Decision',
+                          ? context.tr('Checking limit...')
+                          : context.tr('Make a Decision'),
                       style: AppTypography.buttonLarge,
                     ),
                   ),
@@ -2805,7 +2876,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 autofocus: true,
                 enabled: !isSaving,
                 decoration: InputDecoration(
-                  hintText: 'Enter criteria name (e.g., Price, Quality)',
+                  hintText: context.tr(
+                    'Enter criteria name (e.g., Price, Quality)',
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
                     borderSide: const BorderSide(color: AppColors.border),
@@ -2986,7 +3059,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
               Expanded(
                 child: TextField(
                   decoration: InputDecoration(
-                    hintText: 'Search for options',
+                    hintText: context.tr('Search for options'),
                     prefixIcon: const Icon(
                       Icons.search,
                       size: 20,
@@ -3177,7 +3250,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   controller: _manualOptionController,
                   autofocus: false,
                   decoration: InputDecoration(
-                    hintText: 'Type option name (e.g. custom laptop model)',
+                    hintText: context.tr(
+                      'Type option name (e.g. custom laptop model)',
+                    ),
                     prefixIcon: const Icon(
                       Icons.edit,
                       size: 20,
@@ -3528,7 +3603,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       return Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.sm),
         child: Text(
-          'Select at least one criterion to set its priority.',
+          context.tr('Select at least one criterion to set its priority.'),
           style: AppTypography.small.copyWith(color: AppColors.textSecondary),
         ),
       );
@@ -3635,7 +3710,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           Expanded(
             child: Text(
               isValid
-                  ? 'The priorities add up to 100%.'
+                  ? context.tr('The priorities add up to 100%.')
+                  : context.isIndonesian
+                  ? 'Ketik persentase setiap kriteria. Sisa ${remaining.toStringAsFixed(1)}% untuk mencapai 100%.'
                   : 'Type each criterion percentage. ${remaining.toStringAsFixed(1)}% remaining to reach 100%.',
               style: AppTypography.small.copyWith(
                 color: isValid ? AppColors.success80 : AppColors.textSecondary,
@@ -3666,7 +3743,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            'Total',
+            context.tr('Total'),
             style: AppTypography.sectionTitle.copyWith(
               color: isValid ? AppColors.success80 : AppColors.error80,
             ),
@@ -3772,8 +3849,8 @@ class _PersonalAlternativeDetailsDialogState
                 key: const Key('manual-option-name'),
                 controller: _nameController,
                 enabled: widget.isNameEditable,
-                decoration: const InputDecoration(
-                  labelText: 'Option name',
+                decoration: InputDecoration(
+                  labelText: context.tr('Option name'),
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -4385,6 +4462,416 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet for AI Suggestion: recommends a weight for every selected
+/// criterion before SAW is calculated. The AI only gives a starting
+/// recommendation; the user can apply or ignore it.
+class _AiSuggestionSheet extends StatefulWidget {
+  const _AiSuggestionSheet({
+    required this.category,
+    required this.subcategory,
+    required this.criteria,
+    required this.isPremium,
+    required this.decisionKey,
+  });
+
+  final String category;
+  final String subcategory;
+  final List<String> criteria;
+  final bool isPremium;
+  final String decisionKey;
+
+  @override
+  State<_AiSuggestionSheet> createState() => _AiSuggestionSheetState();
+}
+
+class _AiSuggestionSheetState extends State<_AiSuggestionSheet> {
+  final TextEditingController _purposeController = TextEditingController();
+  final TextEditingController _budgetController = TextEditingController();
+  bool _isLoading = false;
+  String? _error;
+  AiWeightSuggestion? _suggestion;
+  int _attemptsUsed = 0;
+  int? _remainingRetries;
+  int? _maxRetries;
+
+  /// Basic can retry 1 time (2 attempts), Premium 3 times (4 attempts) per
+  /// decision. The server checks the same limit with the decision key.
+  int get _maxAttempts => widget.isPremium ? 4 : 2;
+  bool get _limitReached =>
+      _attemptsUsed >= _maxAttempts || _remainingRetries == 0;
+
+  @override
+  void dispose() {
+    _purposeController.dispose();
+    _budgetController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _generate() async {
+    if (_limitReached) return;
+    final isRetry = _suggestion != null;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _attemptsUsed++;
+    });
+    try {
+      final suggestion = await const AiWeightSuggestionService().suggest(
+        category: widget.category,
+        subcategory: widget.subcategory,
+        criteria: widget.criteria,
+        purpose: _purposeController.text,
+        budget: _budgetController.text,
+        decisionKey: widget.decisionKey,
+        language: AppLanguageScope.read(context).code,
+      );
+      if (!mounted) return;
+      setState(() {
+        _suggestion = suggestion;
+        _remainingRetries = suggestion.remainingRetries;
+        _maxRetries = suggestion.maxRetries;
+        _isLoading = false;
+      });
+      if (isRetry) await _showRetryDoneDialog();
+    } on AiWeightSuggestionException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _isLoading = false;
+        if (error.message.toLowerCase().contains('suggestion limit reached')) {
+          _remainingRetries = 0;
+          _attemptsUsed = _maxAttempts;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'AI request failed. Check your connection and try again.';
+        _isLoading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final suggestion = _suggestion;
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.tune_rounded,
+                      color: AppColors.primary88,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.tr('AI Weight Suggestion'),
+                        style: AppTypography.sectionInnerTitle,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Close'),
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                Text(
+                  context.tr(
+                    'Let AI suggest priority weights for your selected criteria before you '
+                    'calculate with SAW.',
+                  ),
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                if (suggestion == null) ...[
+                  const SizedBox(height: 16),
+                  TextField(
+                    key: const Key('ai-purpose-input'),
+                    controller: _purposeController,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: context.tr(
+                        'What is this decision for? (optional)',
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('ai-budget-input'),
+                    controller: _budgetController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: context.tr('Budget limit (optional)'),
+                      prefixText: 'Rp ',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton(
+                      key: const Key('ai-suggestion-generate'),
+                      onPressed: (_isLoading || _limitReached)
+                          ? null
+                          : _generate,
+                      child: _isLoading
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(context.tr('Get AI Suggestion')),
+                    ),
+                  ),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.error80,
+                    ),
+                  ),
+                ],
+                if (suggestion != null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    context.tr('Recommended weights'),
+                    style: AppTypography.sectionInnerTitle,
+                  ),
+                  if (suggestion.summary.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      suggestion.summary,
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (suggestion.explanation.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      context.tr('Why these weights?'),
+                      style: AppTypography.smallSemibold.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      suggestion.explanation,
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  for (final item in suggestion.weights)
+                    _buildWeightRow(context, item),
+                  const SizedBox(height: 4),
+                  Text(
+                    context.tr(
+                      'AI only gives a starting recommendation. You have the final decision.',
+                    ),
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  if (_limitReached) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      context.tr(
+                        widget.isPremium
+                            ? 'Retry limit reached. Premium can retry 3 times per decision.'
+                            : 'Retry limit reached. Basic can retry 1 time per decision.',
+                      ),
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.error80,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      _quotaLabel(context),
+                      key: const Key('ai-suggestion-quota'),
+                      style: AppTypography.smallSemibold.copyWith(
+                        color: _limitReached
+                            ? AppColors.error80
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          key: const Key('ai-suggestion-retry'),
+                          onPressed: (_isLoading || _limitReached)
+                              ? null
+                              : _generate,
+                          child: Text(context.tr('Try again')),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton(
+                          key: const Key('ai-suggestion-apply'),
+                          onPressed: () =>
+                              Navigator.of(context).pop(suggestion),
+                          child: Text(context.tr('Apply Weights')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showRetryDoneDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final isIndonesian = dialogContext.isIndonesian;
+        return AlertDialog(
+          title: Text(
+            isIndonesian ? 'Coba lagi selesai' : 'Retry complete',
+          ),
+          content: Text(
+            isIndonesian
+                ? 'Sudah selesai melakukan coba lagi. Bobot AI sudah diperbarui '
+                    'dengan rekomendasi yang lebih sesuai untuk kriteria Anda.'
+                : 'The retry is done. The AI weights are updated with a better '
+                    'recommendation for your criteria.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('ai-retry-done-ok'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(isIndonesian ? 'Oke' : 'OK'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _quotaLabel(BuildContext context) {
+    final maxAttempts = _maxRetries != null ? _maxRetries! + 1 : _maxAttempts;
+    final maxRetries = maxAttempts - 1;
+    final remaining = (_remainingRetries ?? (maxAttempts - _attemptsUsed))
+        .clamp(0, maxRetries);
+    return context.isIndonesian
+        ? 'Sisa coba lagi: $remaining dari $maxRetries kali'
+        : 'Try again left: $remaining of $maxRetries';
+  }
+
+  Widget _buildWeightRow(BuildContext context, AiCriterionWeight item) {
+    final classification = CriterionClassifier.classify(item.criterion);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight,
+        borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  item.criterion,
+                  style: AppTypography.body.copyWith(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.primary20,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  context.tr(classification.isCost ? 'Cost' : 'Benefit'),
+                  style: AppTypography.extraSmallSemibold.copyWith(
+                    color: AppColors.primaryDark,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${item.weight}%',
+                style: AppTypography.sectionInnerTitle.copyWith(
+                  color: AppColors.primaryDark,
+                ),
+              ),
+            ],
+          ),
+          if (item.reason.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              item.reason,
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

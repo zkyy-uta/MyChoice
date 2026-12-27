@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import '../../../../core/validators/validation_rules.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -63,7 +65,7 @@ class _EmailFieldState extends State<EmailField> {
           controller: _controller,
           keyboardType: TextInputType.emailAddress,
           decoration: InputDecoration(
-            hintText: widget.hint ?? 'Enter your email',
+            hintText: widget.hint ?? context.tr('Enter your email'),
             filled: true,
             fillColor: Colors.grey[100],
             border: OutlineInputBorder(

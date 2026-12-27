@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -23,8 +25,8 @@ class _SecurityScreenState extends State<SecurityScreen> {
         title: Text('Change Password', style: AppTypography.sectionInnerTitle),
         content: TextField(
           obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'New password',
+          decoration: InputDecoration(
+            labelText: context.tr('New password'),
             prefixIcon: Icon(Icons.lock_outline),
           ),
         ),

@@ -7,7 +7,7 @@ import 'package:mychoice_app/screens/user/decision/result_screen.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  testWidgets('back arrow saves the decision to history before leaving', (
+  testWidgets('back arrow asks before leaving and saves after Yes', (
     tester,
   ) async {
     final repository = _RecordingRepository();
@@ -16,19 +16,45 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Are you sure you want to exit?'), findsOneWidget);
+    expect(repository.savedCount, 0);
+
+    await tester.tap(find.byKey(const Key('result-exit-confirm')));
+    await tester.pumpAndSettle();
+
     expect(repository.savedCount, 1);
     expect(find.text('Decision Results'), findsNothing);
     expect(find.text('Open Results'), findsOneWidget);
   });
 
+  testWidgets('back arrow stays on results when Cancel is pressed', (
+    tester,
+  ) async {
+    final repository = _RecordingRepository();
+    await _pumpResultPage(tester, repository);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('result-exit-cancel')));
+    await tester.pumpAndSettle();
+
+    expect(repository.savedCount, 0);
+    expect(find.text('Decision Results'), findsOneWidget);
+    expect(find.text('Open Results'), findsNothing);
+  });
+
   testWidgets(
-    'phone back button saves the decision to history before leaving',
+    'phone back button asks, then saves the decision to history before leaving',
     (tester) async {
       final repository = _RecordingRepository();
       await _pumpResultPage(tester, repository);
 
       final dynamic appState = tester.state(find.byType(WidgetsApp));
       await appState.didPopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Are you sure you want to exit?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('result-exit-confirm')));
       await tester.pumpAndSettle();
 
       expect(repository.savedCount, 1);
@@ -43,9 +69,13 @@ void main() {
     final repository = _RecordingRepository();
     await _pumpResultPage(tester, repository);
 
-    // Ketukan kedua terjadi saat penyimpanan pertama masih berjalan.
+    // Ketukan kedua terjadi saat dialog konfirmasi masih terbuka.
     await tester.tap(find.byTooltip('Back'));
     await tester.tap(find.byTooltip('Back'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Are you sure you want to exit?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('result-exit-confirm')));
     await tester.pumpAndSettle();
 
     expect(repository.savedCount, 1);

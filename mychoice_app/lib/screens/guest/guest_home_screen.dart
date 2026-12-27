@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
@@ -57,7 +59,7 @@ class GuestHomeScreen extends StatelessWidget {
 
                 // Tagline
                 Text(
-                  'Make Your Next Decision\nwith Confidence.',
+                  context.tr('Make Your Next Decision\nwith Confidence.'),
                   style: AppTypography.sectionTitle.copyWith(
                     color: AppColors.textPrimary,
                     fontWeight: FontWeight.w800,
@@ -66,7 +68,9 @@ class GuestHomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'Compare your options based on what matters most to you.',
+                  context.tr(
+                    'Compare your options based on what matters most to you.',
+                  ),
                   style: AppTypography.body.copyWith(
                     color: AppColors.textSecondary,
                   ),
@@ -76,7 +80,7 @@ class GuestHomeScreen extends StatelessWidget {
 
                 // ── Explore Categories ───────────────────────────────────
                 Text(
-                  'Explore Categories',
+                  context.tr('Explore Categories'),
                   style: AppTypography.sectionTitle.copyWith(
                     color: AppColors.textPrimary,
                   ),
@@ -89,7 +93,7 @@ class GuestHomeScreen extends StatelessWidget {
 
                 // ── Popular Choices ──────────────────────────────────────
                 Text(
-                  'Popular Choices',
+                  context.tr('Popular Choices'),
                   style: AppTypography.sectionTitle.copyWith(
                     color: AppColors.textPrimary,
                   ),
@@ -218,7 +222,7 @@ class GuestHomeScreen extends StatelessWidget {
             ),
           ),
           Text(
-            'Explore →',
+            context.tr('Explore →'),
             style: AppTypography.smallSemibold.copyWith(color: color),
           ),
           const Icon(
@@ -254,7 +258,7 @@ class GuestHomeScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Ready to Make a Better Choice?',
+            context.tr('Ready to Make a Better Choice?'),
             style: AppTypography.sectionTitle.copyWith(
               color: Colors.white,
               fontWeight: FontWeight.w700,
@@ -262,7 +266,7 @@ class GuestHomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Start your decision journey with MyChoice.',
+            context.tr('Start your decision journey with MyChoice.'),
             style: AppTypography.body.copyWith(
               color: Colors.white.withValues(alpha: 0.9),
             ),
@@ -283,7 +287,7 @@ class GuestHomeScreen extends StatelessWidget {
                 ),
               ),
               child: Text(
-                'Create a Decision',
+                context.tr('Create a Decision'),
                 style: AppTypography.buttonLarge.copyWith(
                   color: AppColors.primaryDark,
                 ),
@@ -387,19 +391,19 @@ class _GuestBottomNav extends StatelessWidget {
             children: [
               _GuestNavItem(
                 icon: Icons.home,
-                label: 'Home',
+                label: context.tr('Home'),
                 isSelected: selectedIndex == 0,
                 onTap: () => onTap(0),
               ),
               _GuestNavItem(
                 icon: Icons.explore,
-                label: 'Explore',
+                label: context.tr('Explore'),
                 isSelected: selectedIndex == 1,
                 onTap: () => onTap(1),
               ),
               _GuestNavItem(
                 icon: Icons.login,
-                label: 'Sign In',
+                label: context.tr('Sign In'),
                 isSelected: selectedIndex == 2,
                 onTap: () => onTap(2),
               ),

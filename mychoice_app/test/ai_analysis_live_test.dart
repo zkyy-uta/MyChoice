@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mychoice_app/core/config/ai_config.dart';
 import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/decision_engine/data/datasources/saw_calculator.dart';
@@ -12,26 +11,27 @@ import 'package:mychoice_app/features/decision_engine/domain/entities/decision_e
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_matrix.dart';
 import 'package:mychoice_app/features/decision_engine/domain/repositories/decision_explanation_template_repository.dart';
 
-/// Verifikasi jalur AI yang sebenarnya: HTTP request dikirim ke
-/// `AI_API_BASE_URL`, bukan ke fungsi palsu di dalam test.
+/// Verifikasi jalur AI yang sebenarnya: HTTP request dikirim ke proxy
+/// Supabase (`AI_PROXY_URL`), bukan ke fungsi palsu di dalam test.
 ///
-/// Jalankan dengan server mock (atau provider nyata):
+/// Jalankan dengan server mock (atau proxy nyata):
 ///
 /// ```
 /// flutter test test/ai_analysis_live_test.dart \
-///   --dart-define=AI_API_BASE_URL=http://127.0.0.1:8799/v1 \
-///   --dart-define=AI_API_KEY=test-key \
-///   --dart-define=AI_MODEL=mock-model
+///   --dart-define=AI_PROXY_URL=http://127.0.0.1:8799/ai-proxy \
+///   --dart-define=AI_ACCESS_TOKEN=test-token
 /// ```
 ///
-/// Tanpa `--dart-define`, test ini di-skip supaya `flutter test` biasa tetap
-/// lulus.
+/// Tanpa kedua `--dart-define` itu, test ini di-skip supaya `flutter test`
+/// biasa tetap lulus.
 void main() {
-  final configured = AiConfig.isConfigured;
+  final liveUrl = const String.fromEnvironment('AI_PROXY_URL');
+  final liveToken = const String.fromEnvironment('AI_ACCESS_TOKEN');
+  final configured = liveUrl.isNotEmpty && liveToken.isNotEmpty;
   final skipReason = configured
       ? false
-      : 'AI is not configured for this build. Pass --dart-define=AI_API_BASE_URL, '
-            'AI_API_KEY and AI_MODEL to run this test.';
+      : 'AI proxy is not configured for this test. Pass '
+            '--dart-define=AI_PROXY_URL and --dart-define=AI_ACCESS_TOKEN.';
 
   test('AI explanation is generated automatically over HTTP', () async {
     DecisionExplanationService.clearCache();
@@ -70,7 +70,7 @@ void main() {
     // Tidak ada template repository: aplikasi harus memanggil AI otomatis,
     // tanpa tombol.
     final service = DecisionExplanationService(
-      aiService: const AiAnalysisService(),
+      aiService: AiAnalysisService(endpoint: liveUrl, accessToken: liveToken),
     );
     final explanation = await service.prepare(
       result: result,
@@ -90,18 +90,22 @@ void main() {
       final captured = File(capturePath).readAsStringSync().trim();
       expect(captured, isNotEmpty);
       final request = jsonDecode(captured) as Map<String, dynamic>;
-      expect(request['authorization'], 'Bearer ${AiConfig.apiKey}');
-      expect(request['path'], '/v1/chat/completions');
+      expect(request['authorization'], 'Bearer $liveToken');
+      expect(request['path'], '/ai-proxy');
 
       final body = request['body'] as Map<String, dynamic>;
-      expect(body['model'], AiConfig.model);
-      final prompt = ((body['messages'] as List).last
-          as Map<String, dynamic>)['content'] as String;
-      // Prompt harus berisi angka SAW yang benar, bukan angka karangan.
-      expect(prompt, contains('Option A'));
-      expect(prompt, contains('10000000'));
-      expect(prompt, contains('normalized'));
-      expect(prompt, contains('weight 50.0%'));
+      expect(body['task'], 'explain');
+      expect(body['indonesian'], false);
+      expect(body['topName'], 'Option A');
+      final computed = (body['computedLines'] as List).join('\n');
+      // Data SAW harus benar, bukan angka karangan.
+      expect(computed, contains('Option A'));
+      expect(computed, contains('10000000'));
+      expect(computed, contains('normalized'));
+      expect(computed, contains('weight 50.0%'));
+      // Prompt dan API key provider tidak pernah dikirim dari aplikasi.
+      expect(body.containsKey('messages'), isFalse);
+      expect(request.toString(), isNot(contains('sk-')));
     }
   }, skip: skipReason);
 
@@ -135,7 +139,7 @@ void main() {
 
     final service = DecisionExplanationService(
       templateRepository: _FixedTemplateRepository('Saved {{top}} template'),
-      aiService: const AiAnalysisService(),
+      aiService: AiAnalysisService(endpoint: liveUrl, accessToken: liveToken),
     );
     final explanation = await service.prepare(
       result: result,

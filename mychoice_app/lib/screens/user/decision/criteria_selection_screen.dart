@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
 import 'package:provider/provider.dart';
 import 'package:mychoice_app/features/criteria_selection/presentation/providers/criteria_provider.dart';
@@ -299,8 +301,8 @@ class _CustomCriterionSection extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           TextField(
             controller: nameController,
-            decoration: const InputDecoration(
-              hintText: 'Criterion name',
+            decoration: InputDecoration(
+              hintText: context.tr('Criterion name'),
               prefixIcon: Icon(Icons.edit),
             ),
           ),
@@ -380,7 +382,7 @@ class _AISuggestionsButton extends StatelessWidget {
                 height: 16,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : const Icon(Icons.auto_awesome),
+            : const Icon(Icons.tune_rounded),
         label: Text(
           provider.aiSuggestionsState == AIState.loading
               ? 'Generating...'

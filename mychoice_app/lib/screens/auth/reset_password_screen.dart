@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:provider/provider.dart';
 
 import 'package:mychoice_app/core/theme/app_colors.dart';
@@ -115,7 +117,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         autofillHints: const [AutofillHints.newPassword],
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
-                          hintText: 'New Password',
+                          hintText: context.tr('New Password'),
                           suffixIcon: IconButton(
                             onPressed: () => setState(
                               () => _obscurePassword = !_obscurePassword,
@@ -138,7 +140,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         autofillHints: const [AutofillHints.newPassword],
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
-                          hintText: 'Confirm New Password',
+                          hintText: context.tr('Confirm New Password'),
                           suffixIcon: IconButton(
                             onPressed: () => setState(
                               () =>

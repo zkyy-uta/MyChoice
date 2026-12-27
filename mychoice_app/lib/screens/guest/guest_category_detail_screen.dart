@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
@@ -44,8 +46,6 @@ class GuestCategoryDetailScreen extends StatelessWidget {
                         textAlign: TextAlign.center,
                       ),
                     ),
-                    // Spacer to keep title centered despite back button
-                    const SizedBox(width: 40),
                   ],
                 ),
               ),
@@ -56,7 +56,9 @@ class GuestCategoryDetailScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 child: Text(
-                  'Explore ${categoryName.toLowerCase()} alternatives for your needs.',
+                  context.isIndonesian
+                      ? 'Jelajahi alternatif ${categoryName.toLowerCase()} untuk kebutuhan Anda.'
+                      : 'Explore ${categoryName.toLowerCase()} alternatives for your needs.',
                   style: AppTypography.body.copyWith(
                     color: AppColors.textSecondary,
                   ),
@@ -287,19 +289,19 @@ class _GuestBottomNav extends StatelessWidget {
             children: [
               _GuestNavItem(
                 icon: Icons.home,
-                label: 'Home',
+                label: context.tr('Home'),
                 isSelected: selectedIndex == 0,
                 onTap: () => onTap(0),
               ),
               _GuestNavItem(
                 icon: Icons.explore,
-                label: 'Explore',
+                label: context.tr('Explore'),
                 isSelected: selectedIndex == 1,
                 onTap: () => onTap(1),
               ),
               _GuestNavItem(
                 icon: Icons.login,
-                label: 'Sign In',
+                label: context.tr('Sign In'),
                 isSelected: selectedIndex == 2,
                 onTap: () => onTap(2),
               ),

@@ -86,8 +86,10 @@ untuk langkah konfigurasi.
    tidak diminta.
 2. `RegisterScreen` membentuk `RegistrationData` tanpa role.
 3. Provider memanggil `SupabaseAuthRepository.register`.
-4. Repository mengirim email, password, dan nama ke
-   `supabase.auth.signUp`.
+4. Repository mengirim email, password, nama, dan `emailRedirectTo` ke
+   `supabase.auth.signUp`. Android/iOS memakai `mychoice://login-callback`
+   supaya tautan konfirmasi di email membuka aplikasi langsung; web memakai
+   origin situs yang sedang dibuka.
 5. Supabase membuat identitas autentikasi. Trigger database membuat baris
    `pengguna` dengan `role = 'user'`.
 6. Role tidak diambil dari input pengguna atau metadata form. Karena itu,

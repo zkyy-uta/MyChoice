@@ -17,11 +17,24 @@ import 'package:mychoice_app/features/decision_engine/domain/entities/decision_r
 /// Prompt berisi angka hasil SAW (bobot, normalisasi, kontribusi). Model
 /// diminta menjelaskan angka itu, bukan menghitung ulang atau mengarang nilai.
 class AiAnalysisService {
-  const AiAnalysisService({http.Client? client}) : _client = client;
+  const AiAnalysisService({
+    http.Client? client,
+    String? endpoint,
+    String? accessToken,
+  }) : _client = client,
+       _endpoint = endpoint,
+       _accessToken = accessToken;
 
   final http.Client? _client;
 
-  bool get isConfigured => AiConfig.isConfigured;
+  // Optional overrides for tests; when null, values come from AiConfig and
+  // the current Supabase user session.
+  final String? _endpoint;
+  final String? _accessToken;
+
+  String get _proxyUrl => _endpoint ?? AiConfig.proxyUrl;
+
+  bool get isConfigured => _proxyUrl.trim().isNotEmpty;
 
   Future<String> explain({
     required DecisionResult result,
@@ -30,11 +43,14 @@ class AiAnalysisService {
     required Map<String, double> weights,
     required String category,
     required String subcategory,
+    bool indonesian = false,
   }) async {
     if (!isConfigured) {
-      throw const AiAnalysisException(
-        'AI analysis is not configured for this build.',
-      );
+      throw const AiAnalysisException('AI analysis is not available.');
+    }
+    final token = _accessToken ?? AiConfig.currentAccessToken();
+    if (token == null || token.trim().isEmpty) {
+      throw const AiAnalysisException('Sign in to use AI analysis.');
     }
 
     final top = result.ranking.first;
@@ -65,56 +81,34 @@ class AiAnalysisService {
       );
     }
 
-    final prompt =
-        '''
-You explain a completed Simple Additive Weighting (SAW) decision.
-Category: $category. Subcategory: $subcategory.
-Method: benefit criteria normalized as value / maximum; cost criteria as minimum / value. Final score = sum(normalized * weight) * 100.
-
-Computed result:
-${lines.join('\n')}
-
-User question: why is ${top.alternative.name} recommended, and why were the other options not recommended?
-
-Rules:
-- Use only the numbers above. Do not invent specifications or prices.
-- Explain the strongest criteria of ${top.alternative.name} and where the other options lose points.
-- Answer in English only, 4 short paragraphs or fewer, no markdown table.
-- Mention that this is an explanation of the SAW result, not a new calculation.
-''';
-
-    final payload = {
-      'model': AiConfig.model.isEmpty ? 'gpt-4o-mini' : AiConfig.model,
-      'temperature': 0.2,
-      // Reasoning models (mis. deepseek-v4-flash) ikut memakai token untuk
-      // proses berpikir, jadi batas ini diberi ruang lebih.
-      'max_tokens': 900,
-      'messages': [
-        {
-          'role': 'system',
-          'content':
-              'You explain decision results from a weighted scoring method. '
-              'You never add data that is not in the provided numbers.',
-        },
-        {'role': 'user', 'content': prompt},
-      ],
+    // The server builds the prompt and holds the provider key. The app only
+    // sends the SAW numbers and the selected language; no API key is present
+    // in the app.
+    final payload = <String, dynamic>{
+      'task': 'explain',
+      'category': category,
+      'subcategory': subcategory,
+      'indonesian': indonesian,
+      'topName': top.alternative.name,
+      'computedLines': lines,
     };
 
     try {
       final response = await (_client ?? http.Client())
           .post(
-            Uri.parse(AiConfig.chatCompletionsUrl),
+            Uri.parse(_proxyUrl),
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': 'Bearer ${AiConfig.apiKey}',
+              'Authorization': 'Bearer $token',
+              'apikey': AiConfig.publishableKey,
             },
             body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 60));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw AiAnalysisException(
-          'AI request failed (HTTP ${response.statusCode}).',
+          _errorMessage(response, 'AI request failed.'),
         );
       }
 
@@ -136,6 +130,19 @@ Rules:
     } catch (error) {
       throw AiAnalysisException('AI request failed: $error');
     }
+  }
+
+  static String _errorMessage(http.Response response, String fallback) {
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map && body['error'] is String) {
+        final message = (body['error'] as String).trim();
+        if (message.isNotEmpty) return message;
+      }
+    } catch (_) {
+      // Ignore a non-JSON error body.
+    }
+    return '$fallback (HTTP ${response.statusCode}).';
   }
 
   String _number(double? value) {

@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:provider/provider.dart';
 
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
@@ -71,24 +73,27 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: IconButton(
-                          onPressed: () => Navigator.of(
-                            context,
-                          ).pushReplacementNamed('/guest-home'),
-                          icon: const Icon(Icons.arrow_back),
-                        ),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: () => Navigator.of(
+                              context,
+                            ).pushReplacementNamed('/guest-home'),
+                            icon: const Icon(Icons.arrow_back),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        'Sign in to your\nAccount',
+                        context.tr('Sign in to your\nAccount'),
                         style: AppTypography.screenTitle,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        'Log in with your email and password. User or admin access '
-                        'is determined by the accounts role.',
+                        context.tr(
+                          'Log in with your email and password. User or admin access '
+                          'is determined by the accounts role.',
+                        ),
                         style: AppTypography.body,
                       ),
                       const SizedBox(height: AppSpacing.xxl),
@@ -98,7 +103,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         autofillHints: const [AutofillHints.username],
-                        decoration: const InputDecoration(hintText: 'Email'),
+                        decoration: InputDecoration(
+                          hintText: context.tr('Email'),
+                        ),
                         validator: validateEmail,
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -108,7 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         obscureText: _obscurePassword,
                         autofillHints: const [AutofillHints.password],
                         decoration: InputDecoration(
-                          hintText: 'Password',
+                          hintText: context.tr('Password'),
                           suffixIcon: IconButton(
                             onPressed: () => setState(
                               () => _obscurePassword = !_obscurePassword,
@@ -121,7 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         validator: (value) => value == null || value.isEmpty
-                            ? 'Password wajib diisi'
+                            ? context.tr('Password is required')
                             : null,
                       ),
                       Align(
@@ -130,7 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           onPressed: () => Navigator.of(
                             context,
                           ).pushNamed('/forgot-password'),
-                          child: const Text('Forgot password?'),
+                          child: Text(context.tr('Forgot password?')),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
@@ -149,7 +156,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       strokeWidth: 2,
                                     )
                                   : Text(
-                                      'Log In',
+                                      context.tr('Log In'),
                                       style: AppTypography.buttonLarge,
                                     ),
                             ),
@@ -164,7 +171,10 @@ class _LoginScreenState extends State<LoginScreen> {
                             padding: const EdgeInsets.symmetric(
                               horizontal: AppSpacing.md,
                             ),
-                            child: Text('Or', style: AppTypography.small),
+                            child: Text(
+                              context.tr('Or'),
+                              style: AppTypography.small,
+                            ),
                           ),
                           const Expanded(child: Divider()),
                         ],
@@ -223,7 +233,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         ),
                                         const SizedBox(width: AppSpacing.sm),
                                         Text(
-                                          'Continue with Google',
+                                          context.tr('Continue with Google'),
                                           style: AppTypography.smallSemibold,
                                         ),
                                       ],
@@ -238,14 +248,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              "Don't have an account? ",
+                              context.tr("Don't have an account? "),
                               style: AppTypography.body,
                             ),
                             TextButton(
                               onPressed: () =>
                                   Navigator.of(context).pushNamed('/register'),
                               child: Text(
-                                'Sign Up',
+                                context.tr('Sign Up'),
                                 style: AppTypography.buttonMedium.copyWith(
                                   color: AppColors.info80,
                                 ),

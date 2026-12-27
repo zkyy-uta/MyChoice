@@ -1,6 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:flutter/services.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:provider/provider.dart';
 import 'package:mychoice_app/features/what_if_simulation/presentation/providers/simulation_provider.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
@@ -22,6 +25,8 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
   /// hidup supaya layar Decision Results bisa menampilkannya.
   bool _committed = false;
 
+  final Map<String, TextEditingController> _priorityControllers = {};
+
   @override
   void initState() {
     super.initState();
@@ -32,6 +37,64 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
         unawaited(provider.refreshQuota());
       }
     });
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _priorityControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  TextEditingController _priorityControllerFor(String critId) =>
+      _priorityControllers.putIfAbsent(
+        critId,
+        () => TextEditingController(),
+      );
+
+  String _formatPriority(double value) {
+    final rounded = value.roundToDouble();
+    if ((value - rounded).abs() < 0.05) return rounded.toStringAsFixed(0);
+    return value.toStringAsFixed(1);
+  }
+
+  void _syncPriorityControllers(SimulationProvider provider) {
+    for (final entry in provider.simulatedWeights.entries) {
+      final controller = _priorityControllerFor(entry.key);
+      final text = _formatPriority(entry.value);
+      if (controller.text == text) continue;
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+  }
+
+  void _updatePriorityFromInput(
+    SimulationProvider provider,
+    String critId,
+    String raw,
+  ) {
+    final parsed = double.tryParse(raw.replaceAll(',', '.').trim());
+    provider.adjustWeight(
+      critId,
+      parsed == null ? 0 : parsed.clamp(0, 100).toDouble(),
+    );
+  }
+
+  void _distributeEvenly(SimulationProvider provider) {
+    final ids = provider.simulatedWeights.keys.toList();
+    if (ids.isEmpty) return;
+    final base = 100 ~/ ids.length;
+    final remainder = 100 % ids.length;
+    for (var i = 0; i < ids.length; i++) {
+      provider.adjustWeight(
+        ids[i],
+        (base + (i < remainder ? 1 : 0)).toDouble(),
+      );
+    }
+    _syncPriorityControllers(provider);
   }
 
   @override
@@ -46,7 +109,6 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
               }
 
               final original = provider.originalResult!;
-              final weights = provider.simulatedWeights;
               final totalWeight = provider.totalSimulatedWeight;
               final weightOk = (totalWeight - 100.0).abs() < 0.5;
 
@@ -112,21 +174,28 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
 
                             // ── Simulation Priorities ──────────────────────────────
                             _buildSectionTitle('Simulation Priorities'),
-                            const SizedBox(height: AppSpacing.md),
-                            ...weights.entries.map((entry) {
-                              final critId = entry.key;
-                              final value = entry.value;
-
-                              final displayName = _getDisplayName(critId);
-
-                              return _WeightSliderRow(
-                                critId: critId,
-                                displayName: displayName,
-                                value: value,
-                                onChanged: (v) =>
-                                    provider.adjustWeight(critId, v),
-                              );
-                            }),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              context.tr(
+                                'Enter a percentage for each criterion (0-100). '
+                                'The total is checked automatically.',
+                              ),
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                key: const Key('what-if-split-evenly'),
+                                onPressed: () => _distributeEvenly(provider),
+                                icon: const Icon(Icons.balance, size: 16),
+                                label: Text(context.tr('Split evenly')),
+                              ),
+                            ),
+                            _buildPriorityHint(provider, weightOk),
+                            _buildPriorityInputs(provider),
                             const SizedBox(height: AppSpacing.md),
 
                             // ── Total weight indicator ─────────────────────────────
@@ -273,6 +342,126 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
     }
   }
 
+  Widget _buildPriorityHint(SimulationProvider provider, bool isValid) {
+    final remaining = 100 - provider.totalSimulatedWeight;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Icon(
+            isValid ? Icons.check_circle_outline : Icons.info_outline,
+            size: 16,
+            color: isValid ? AppColors.success80 : AppColors.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              isValid
+                  ? context.tr('The priorities add up to 100%.')
+                  : context.isIndonesian
+                  ? 'Ketik persentase setiap kriteria. Sisa '
+                        '${remaining.toStringAsFixed(1)}% untuk mencapai 100%.'
+                  : 'Type each criterion percentage. '
+                        '${remaining.toStringAsFixed(1)}% remaining to reach '
+                        '100%.',
+              style: AppTypography.small.copyWith(
+                color: isValid ? AppColors.success80 : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPriorityInputs(SimulationProvider provider) {
+    return Column(
+      children: provider.simulatedWeights.entries.map((entry) {
+        final critId = entry.key;
+        final controller = _priorityControllerFor(critId);
+        if (controller.text.isEmpty) {
+          controller.text = _formatPriority(entry.value);
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.8),
+              borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+              border: Border.all(color: AppColors.primary40),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _getDisplayName(critId),
+                    style: AppTypography.body.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                SizedBox(
+                  width: 96,
+                  child: TextField(
+                    key: Key('what-if-priority-$critId'),
+                    controller: controller,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textAlign: TextAlign.end,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
+                    style: AppTypography.sectionInnerTitle.copyWith(
+                      color: AppColors.primaryDark,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      suffixText: '%',
+                      suffixStyle: AppTypography.smallSemibold.copyWith(
+                        color: AppColors.primaryDark,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      filled: true,
+                      fillColor: AppColors.primary20,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary60,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary60,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: AppColors.primary88,
+                          width: 1.4,
+                        ),
+                      ),
+                    ),
+                    onChanged: (value) =>
+                        _updatePriorityFromInput(provider, critId, value),
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
   String _getDisplayName(String critId) {
     switch (critId.toLowerCase()) {
       case 'price':
@@ -283,16 +472,32 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
         return 'Performance';
       case 'battery':
       case 'battery life':
+      case 'battery_capacity':
+      case 'battery capacity':
       case 'baterai':
-        return 'Battery';
+        return 'Battery Capacity';
       case 'storage':
       case 'penyimpanan':
         return 'Storage';
       case 'weight':
       case 'berat':
         return 'Weight';
+      case 'ram':
+        return 'RAM';
+      case 'display':
+      case 'layar':
+        return 'Display';
       default:
-        return critId;
+        final cleaned = critId.replaceAll('_', ' ').trim();
+        if (cleaned.isEmpty) return critId;
+        return cleaned
+            .split(RegExp(r'\s+'))
+            .map(
+              (word) => word.isEmpty
+                  ? word
+                  : word[0].toUpperCase() + word.substring(1),
+            )
+            .join(' ');
     }
   }
 
@@ -451,76 +656,6 @@ class _WhatIfScreenState extends State<WhatIfScreen> {
 // Sub-widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _WeightSliderRow extends StatelessWidget {
-  final String critId;
-  final String displayName;
-  final double value;
-  final ValueChanged<double> onChanged;
-
-  const _WeightSliderRow({
-    required this.critId,
-    required this.displayName,
-    required this.value,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  displayName,
-                  style: AppTypography.body.copyWith(
-                    color: AppColors.textPrimary,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Text(
-                value.toStringAsFixed(1),
-                style: AppTypography.body.copyWith(
-                  color: AppColors.primary88,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: AppColors.primary88,
-              inactiveTrackColor: AppColors.border,
-              thumbColor: Colors.white,
-              overlayColor: AppColors.primary88.withValues(alpha: 0.2),
-              valueIndicatorColor: AppColors.primary88,
-              valueIndicatorTextStyle: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            child: Slider(
-              value: value.clamp(0.0, 100.0),
-              min: 0.0,
-              max: 100.0,
-              divisions: 100,
-              activeColor: AppColors.primary88,
-              inactiveColor: AppColors.border,
-              onChanged: onChanged,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TotalWeightIndicator extends StatelessWidget {
   final double total;
   final bool isValid;
@@ -530,27 +665,28 @@ class _TotalWeightIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: isValid ? Colors.green.shade50 : Colors.red.shade50,
-        borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+        color: isValid ? AppColors.success20 : AppColors.error20,
+        borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+        border: Border.all(
+          color: isValid ? AppColors.success80 : AppColors.error80,
+          width: 2,
+        ),
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Icon(
-            isValid ? Icons.check_circle_outline : Icons.warning_amber_rounded,
-            color: isValid ? Colors.green.shade700 : Colors.red.shade700,
-            size: 20,
-          ),
-          const SizedBox(width: AppSpacing.sm),
           Text(
-            'Total: ${total.toStringAsFixed(1)}'
-            '${isValid ? '' : ' (must equal 100%)'}',
-            style: AppTypography.body.copyWith(
-              color: isValid ? Colors.green.shade700 : Colors.red.shade700,
+            context.tr('Total'),
+            style: AppTypography.sectionTitle.copyWith(
+              color: isValid ? AppColors.success80 : AppColors.error80,
+            ),
+          ),
+          Text(
+            isValid ? '100%' : '${total.toStringAsFixed(2)}%',
+            style: AppTypography.sectionTitle.copyWith(
+              color: isValid ? AppColors.success80 : AppColors.error80,
             ),
           ),
         ],

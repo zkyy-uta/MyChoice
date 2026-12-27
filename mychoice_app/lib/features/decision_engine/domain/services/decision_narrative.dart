@@ -73,6 +73,7 @@ class DecisionNarrative {
     required Map<String, double> weights,
     DecisionMatrix? matrix,
     List<String> excludedCriteria = const [],
+    bool indonesian = false,
   }) {
     if (result.ranking.isEmpty) return null;
     final top = result.ranking.first;
@@ -95,12 +96,14 @@ class DecisionNarrative {
     contributions.sort((a, b) => b.points.compareTo(a.points));
 
     final runnerUp = result.ranking.length > 1 ? result.ranking[1] : null;
+    final noCriterion = indonesian ? 'tidak ada kriteria' : 'no criterion';
     final comparisons = <NarrativeComparison>[];
     String headToHead;
 
     if (runnerUp == null) {
-      headToHead =
-          'No other option was scored, so the ranking has one result.';
+      headToHead = indonesian
+          ? 'Tidak ada opsi lain yang dinilai, jadi peringkat hanya berisi satu hasil.'
+          : 'No other option was scored, so the ranking has one result.';
     } else {
       final runnerBreakdown = result.getBreakdownForAlternative(
         runnerUp.alternative.id,
@@ -108,7 +111,7 @@ class DecisionNarrative {
       final gap = top.compositeScore - runnerUp.compositeScore;
 
       var biggestGap = 0.0;
-      var biggestCriterion = 'no criterion';
+      var biggestCriterion = noCriterion;
       if (runnerBreakdown != null) {
         for (final entry in topBreakdown.criteria.entries) {
           final other = runnerBreakdown.criteria[entry.key];
@@ -122,18 +125,22 @@ class DecisionNarrative {
         }
       }
 
-      headToHead =
-          '${runnerUp.alternative.name} is second at '
-          '${runnerUp.compositeScore.toStringAsFixed(2)}/100. '
-          '${top.alternative.name} leads by ${gap.toStringAsFixed(2)} points'
-          '${biggestGap > 0 ? ', mostly from $biggestCriterion (+${biggestGap.toStringAsFixed(2)} points)' : ''}.';
+      headToHead = indonesian
+          ? '${runnerUp.alternative.name} berada di posisi kedua dengan '
+                '${runnerUp.compositeScore.toStringAsFixed(2)}/100. '
+                '${top.alternative.name} unggul ${gap.toStringAsFixed(2)} poin'
+                '${biggestGap > 0 ? ', terutama dari $biggestCriterion (+${biggestGap.toStringAsFixed(2)} poin)' : ''}.'
+          : '${runnerUp.alternative.name} is second at '
+                '${runnerUp.compositeScore.toStringAsFixed(2)}/100. '
+                '${top.alternative.name} leads by ${gap.toStringAsFixed(2)} points'
+                '${biggestGap > 0 ? ', mostly from $biggestCriterion (+${biggestGap.toStringAsFixed(2)} points)' : ''}.';
 
       for (final ranked in result.ranking.skip(1)) {
         final breakdown = result.getBreakdownForAlternative(
           ranked.alternative.id,
         );
         var loss = 0.0;
-        var lossCriterion = 'no criterion';
+        var lossCriterion = noCriterion;
         if (breakdown != null) {
           for (final entry in topBreakdown.criteria.entries) {
             final other = breakdown.criteria[entry.key];
@@ -158,12 +165,17 @@ class DecisionNarrative {
     }
 
     final strongest = contributions.isEmpty ? null : contributions.first;
-    final summary =
-        'The SAW calculation gives ${top.alternative.name} the highest score, '
-        '${top.compositeScore.toStringAsFixed(2)} out of 100. '
-        'Benefit criteria are normalized as value ÷ maximum, and cost criteria '
-        'as minimum ÷ value. '
-        '${strongest == null ? '' : 'Its largest contribution is ${strongest.name} with ${strongest.points.toStringAsFixed(2)} points at a ${strongest.weightPercent.toStringAsFixed(0)}% weight.'}';
+    final summary = indonesian
+        ? 'Perhitungan SAW memberi ${top.alternative.name} skor tertinggi, '
+              '${top.compositeScore.toStringAsFixed(2)} dari 100. '
+              'Kriteria benefit dinormalisasi sebagai nilai ÷ maksimum, dan '
+              'kriteria cost sebagai minimum ÷ nilai. '
+              '${strongest == null ? '' : 'Kontribusi terbesarnya adalah ${strongest.name} dengan ${strongest.points.toStringAsFixed(2)} poin pada bobot ${strongest.weightPercent.toStringAsFixed(0)}%.'}'
+        : 'The SAW calculation gives ${top.alternative.name} the highest score, '
+              '${top.compositeScore.toStringAsFixed(2)} out of 100. '
+              'Benefit criteria are normalized as value ÷ maximum, and cost criteria '
+              'as minimum ÷ value. '
+              '${strongest == null ? '' : 'Its largest contribution is ${strongest.name} with ${strongest.points.toStringAsFixed(2)} points at a ${strongest.weightPercent.toStringAsFixed(0)}% weight.'}';
 
     String keyInsight;
     if (runnerUp != null) {
@@ -171,7 +183,8 @@ class DecisionNarrative {
         runnerUp.alternative.id,
       );
       var bestGap = 0.0;
-      String bestName = strongest?.name ?? 'the weighted criteria';
+      String bestName = strongest?.name ??
+          (indonesian ? 'kriteria berbobot' : 'the weighted criteria');
       double bestTopPoints = strongest?.points ?? 0;
       double bestOtherPoints = 0;
       double bestWeight = strongest?.weightPercent ?? 100;
@@ -189,21 +202,39 @@ class DecisionNarrative {
           }
         }
       }
-      keyInsight = bestGap > 0
-          ? '$bestName is the decisive criterion: ${top.alternative.name} '
-              'gets ${bestTopPoints.toStringAsFixed(2)} points against '
-              '${bestOtherPoints.toStringAsFixed(2)} for '
-              '${runnerUp.alternative.name} '
-              '(weight ${bestWeight.toStringAsFixed(0)}%).'
-          : 'The top two options are close. The weights you set keep '
-              '${top.alternative.name} ahead even though no single criterion '
-              'creates a large gap.';
+      if (bestGap > 0) {
+        keyInsight = indonesian
+            ? '$bestName adalah kriteria penentu: ${top.alternative.name} '
+                  'mendapat ${bestTopPoints.toStringAsFixed(2)} poin dibanding '
+                  '${bestOtherPoints.toStringAsFixed(2)} poin untuk '
+                  '${runnerUp.alternative.name} '
+                  '(bobot ${bestWeight.toStringAsFixed(0)}%).'
+            : '$bestName is the decisive criterion: ${top.alternative.name} '
+                  'gets ${bestTopPoints.toStringAsFixed(2)} points against '
+                  '${bestOtherPoints.toStringAsFixed(2)} for '
+                  '${runnerUp.alternative.name} '
+                  '(weight ${bestWeight.toStringAsFixed(0)}%).';
+      } else {
+        keyInsight = indonesian
+            ? 'Dua opsi teratas sangat dekat. Bobot yang Anda atur menjaga '
+                  '${top.alternative.name} di depan meski tidak ada satu kriteria '
+                  'pun yang menciptakan selisih besar.'
+            : 'The top two options are close. The weights you set keep '
+                  '${top.alternative.name} ahead even though no single criterion '
+                  'creates a large gap.';
+      }
     } else {
       keyInsight = strongest == null
-          ? 'No criterion contribution is available.'
+          ? (indonesian
+                ? 'Tidak ada kontribusi kriteria yang tersedia.'
+                : 'No criterion contribution is available.')
+          : indonesian
+          ? '${strongest.name} memberi bobot terbesar pada hasil: '
+                '${strongest.points.toStringAsFixed(2)} dari '
+                '${top.compositeScore.toStringAsFixed(2)} poin.'
           : '${strongest.name} carries the most weight in the result: '
-              '${strongest.points.toStringAsFixed(2)} of the '
-              '${top.compositeScore.toStringAsFixed(2)} points.';
+                '${strongest.points.toStringAsFixed(2)} of the '
+                '${top.compositeScore.toStringAsFixed(2)} points.';
     }
 
     return DecisionNarrative(
@@ -218,6 +249,9 @@ class DecisionNarrative {
       keyInsight: keyInsight,
       excludedNote: excludedCriteria.isEmpty
           ? null
+          : indonesian
+          ? 'Tidak dinilai (tidak ada angka yang sebanding): '
+                '${excludedCriteria.join(', ')}.'
           : 'Not scored (no comparable number): '
                 '${excludedCriteria.join(', ')}.',
     );

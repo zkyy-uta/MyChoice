@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
@@ -35,7 +37,7 @@ class GuestExploreScreen extends StatelessWidget {
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          'Explore',
+                          context.tr('Explore'),
                           style: AppTypography.screenTitle.copyWith(
                             color: AppColors.textPrimary,
                             fontWeight: FontWeight.w800,
@@ -43,8 +45,6 @@ class GuestExploreScreen extends StatelessWidget {
                           textAlign: TextAlign.center,
                         ),
                       ),
-                      // Spacer to keep title centered despite back button
-                      const SizedBox(width: 40),
                     ],
                   ),
                 ),
@@ -57,7 +57,7 @@ class GuestExploreScreen extends StatelessWidget {
                     horizontal: AppSpacing.md,
                   ),
                   child: Text(
-                    'Discover options for your next decision.',
+                    context.tr('Discover options for your next decision.'),
                     style: AppTypography.body.copyWith(
                       color: AppColors.textSecondary,
                     ),
@@ -88,7 +88,9 @@ class GuestExploreScreen extends StatelessWidget {
                     ),
                     child: TextField(
                       decoration: InputDecoration(
-                        hintText: 'Search categories or items...',
+                        hintText: context.tr(
+                          'Search categories or items...',
+                        ),
                         hintStyle: AppTypography.inputHint.copyWith(
                           color: AppColors.textTertiary,
                         ),
@@ -111,7 +113,7 @@ class GuestExploreScreen extends StatelessWidget {
 
                 // ── Browse Categories ──────────────────────────────────────
                 Text(
-                  'Browse Categories',
+                  context.tr('Browse Categories'),
                   style: AppTypography.sectionTitle.copyWith(
                     color: AppColors.textPrimary,
                   ),
@@ -124,7 +126,7 @@ class GuestExploreScreen extends StatelessWidget {
 
                 // Popular Subcategories
                 Text(
-                  'Popular Subcategories',
+                  context.tr('Popular Subcategories'),
                   style: AppTypography.sectionTitle.copyWith(
                     color: AppColors.textPrimary,
                   ),
@@ -137,7 +139,7 @@ class GuestExploreScreen extends StatelessWidget {
 
                 // Recommended Options
                 Text(
-                  'Recommended Options',
+                  context.tr('Recommended Options'),
                   style: AppTypography.sectionTitle.copyWith(
                     color: AppColors.textPrimary,
                   ),
@@ -440,7 +442,7 @@ class GuestExploreScreen extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            'Ready to compare your options?',
+            context.tr('Ready to compare your options?'),
             style: AppTypography.sectionTitle.copyWith(
               color: Colors.white,
               fontWeight: FontWeight.w700,
@@ -449,7 +451,9 @@ class GuestExploreScreen extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Create a decision and find what matters most to you.',
+            context.tr(
+              'Create a decision and find what matters most to you.',
+            ),
             style: AppTypography.body.copyWith(
               color: Colors.white.withValues(alpha: 0.9),
             ),
@@ -471,7 +475,7 @@ class GuestExploreScreen extends StatelessWidget {
                 ),
               ),
               child: Text(
-                'Create a Decision',
+                context.tr('Create a Decision'),
                 style: AppTypography.buttonLarge.copyWith(
                   color: AppColors.primaryDark,
                 ),
@@ -515,19 +519,19 @@ class _GuestBottomNav extends StatelessWidget {
             children: [
               _GuestNavItem(
                 icon: Icons.home,
-                label: 'Home',
+                label: context.tr('Home'),
                 isSelected: selectedIndex == 0,
                 onTap: () => onTap(0),
               ),
               _GuestNavItem(
                 icon: Icons.explore,
-                label: 'Explore',
+                label: context.tr('Explore'),
                 isSelected: selectedIndex == 1,
                 onTap: () => onTap(1),
               ),
               _GuestNavItem(
                 icon: Icons.login,
-                label: 'Sign In',
+                label: context.tr('Sign In'),
                 isSelected: selectedIndex == 2,
                 onTap: () => onTap(2),
               ),

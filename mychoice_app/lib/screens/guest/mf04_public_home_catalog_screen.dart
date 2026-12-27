@@ -1,6 +1,8 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/mobile_background.dart';
@@ -611,16 +613,16 @@ Future<_Choice?> _showManualChoiceDialog(
               TextField(
                 controller: nameController,
                 autofocus: true,
-                decoration: const InputDecoration(labelText: 'Choice name'),
+                decoration: InputDecoration(labelText: context.tr('Choice name')),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: informationController,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Information you know (optional)',
-                  hintText: 'Provide only the details you know',
+                decoration: InputDecoration(
+                  labelText: context.tr('Information you know (optional)'),
+                  hintText: context.tr('Provide only the details you know'),
                 ),
               ),
               const SizedBox(height: 8),
@@ -694,7 +696,7 @@ Future<_Choice?> _showChoiceDetailsDialog(
                       enabled: !unavailable,
                       decoration: InputDecoration(
                         labelText: field,
-                        hintText: 'Enter data or mark unavailable',
+                        hintText: context.tr('Enter data or mark unavailable'),
                       ),
                     ),
                     CheckboxListTile(
