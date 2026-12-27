@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -156,7 +158,7 @@ class _AdminReportsScreenState extends State<AdminReportsScreen> {
                   onChanged: (_) => setState(() {}),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: 'Search name or review',
+                    hintText: context.tr('Search name or review'),
                     prefixIcon: const Icon(
                       Icons.search,
                       color: AppColors.primaryDark,

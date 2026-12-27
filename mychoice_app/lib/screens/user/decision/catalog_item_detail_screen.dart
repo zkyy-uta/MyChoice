@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';

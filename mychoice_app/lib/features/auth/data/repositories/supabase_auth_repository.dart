@@ -7,10 +7,21 @@ import '../../domain/entities/session.dart' as app_session;
 import '../../domain/entities/user.dart' as app_user;
 import '../../domain/repositories/auth_repository.dart';
 
+/// Deep link that opens the app again after Google sign-in or email
+/// confirmation on Android/iOS. It is registered in AndroidManifest.xml and
+/// Info.plist, and must be allowed in Supabase Authentication → URL
+/// Configuration → Redirect URLs.
+const String mobileAuthRedirect = 'mychoice://login-callback';
+
 class SupabaseAuthRepository implements AuthRepository {
   SupabaseAuthRepository(this._client);
 
   final supabase.SupabaseClient _client;
+
+  // Web returns to the current site origin. Mobile opens the app directly with
+  // the custom scheme instead of falling back to Supabase's Site URL
+  // (which is often still localhost).
+  String get _redirectUrl => kIsWeb ? Uri.base.origin : mobileAuthRedirect;
 
   @override
   Future<AuthResult?> getCurrentUser() async {
@@ -57,7 +68,7 @@ class SupabaseAuthRepository implements AuthRepository {
   Future<bool> signInWithGoogle() {
     return _client.auth.signInWithOAuth(
       supabase.OAuthProvider.google,
-      redirectTo: kIsWeb ? Uri.base.origin : 'mychoice://login-callback',
+      redirectTo: _redirectUrl,
     );
   }
 
@@ -67,6 +78,9 @@ class SupabaseAuthRepository implements AuthRepository {
       email: data.email.trim(),
       password: data.password,
       data: {'full_name': data.name.trim()},
+      // Tanpa ini Supabase memakai Site URL dashboard, yang bisa masih
+      // localhost, sehingga tautan konfirmasi tidak membuka aplikasi.
+      emailRedirectTo: _redirectUrl,
     );
     final authUser = response.user;
     if (authUser == null) {

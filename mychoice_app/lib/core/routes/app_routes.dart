@@ -40,8 +40,6 @@ import '../../screens/splash/splash_screen.dart';
 Map<String, WidgetBuilder> buildAppRoutes() {
   WidgetBuilder userRoute(WidgetBuilder builder) =>
       (context) => RoleGuard(builder: builder);
-  WidgetBuilder premiumRoute(WidgetBuilder builder) =>
-      (context) => RoleGuard(premiumOnly: true, builder: builder);
   WidgetBuilder adminRoute(WidgetBuilder builder) =>
       (context) => RoleGuard(adminOnly: true, builder: builder);
 
@@ -102,6 +100,8 @@ Map<String, WidgetBuilder> buildAppRoutes() {
       (context) => const NotificationSettingsScreen(),
     ),
     '/profile/language': userRoute((context) => const LanguageScreen()),
+    // Language works without login too (guest area and login screen).
+    '/language': (context) => const LanguageScreen(),
     '/profile/my-decision-data': userRoute(
       (context) => const MyDecisionDataScreen(),
     ),

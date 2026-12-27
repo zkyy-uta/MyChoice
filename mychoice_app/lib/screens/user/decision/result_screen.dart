@@ -1,6 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/app_language.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -100,22 +103,29 @@ class _ResultScreenState extends State<ResultScreen> {
   static const darkPurple = AppColors.textPurple;
   bool saving = false;
   bool saved = false;
+  bool _allowPop = false;
+  bool _exitDialogOpen = false;
   final ValueNotifier<DecisionExplanationState> _explanationState =
       ValueNotifier(const DecisionExplanationState());
+  AppLanguage? _explanationLanguage;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     // Penjelasan disiapkan otomatis setelah hasil SAW tampil. Tidak ada tombol
     // generate. Template database dicek lebih dulu supaya token AI tidak
-    // terpakai bila set prioritas sudah punya teks tersimpan.
-    if (_hasSawData) {
+    // terpakai bila set prioritas sudah punya teks tersimpan. Penjelasan
+    // disiapkan ulang saat bahasa aplikasi berubah.
+    final language = AppLanguageScope.of(context);
+    if (!_hasSawData || language == _explanationLanguage) return;
+    _explanationLanguage = language;
+    if (_explanationState.value.explanation == null) {
       _explanationState.value = const DecisionExplanationState(loading: true);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        unawaited(_prepareExplanation());
-      });
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_prepareExplanation(language));
+    });
   }
 
   /// Prioritas pengguna (nama kriteria → bobot 0-100). Dipakai untuk signature
@@ -128,7 +138,7 @@ class _ResultScreenState extends State<ResultScreen> {
     return result;
   }
 
-  Future<void> _prepareExplanation() async {
+  Future<void> _prepareExplanation(AppLanguage language) async {
     final result = widget.sawResult;
     final matrix = widget.matrix;
     final criteriaMap = widget.criteriaMap;
@@ -161,6 +171,7 @@ class _ResultScreenState extends State<ResultScreen> {
         subcategory: widget.subcategory,
         excludedCriteria: widget.excludedCriteria,
         priorities: _priorityWeights,
+        indonesian: language == AppLanguage.indonesian,
       );
       if (!mounted) return;
       _explanationState.value = DecisionExplanationState(
@@ -212,21 +223,50 @@ class _ResultScreenState extends State<ResultScreen> {
     );
   }
 
-  /// Tombol panah kembali dan tombol back HP menyimpan keputusan ke history
-  /// lebih dulu. Bila user sudah menekan Save Decision, layar langsung ditutup
-  /// tanpa menyimpan dua kali.
+  /// Tombol panah kembali dan tombol back HP menanyakan konfirmasi lebih
+  /// dulu. Bila user memilih Yes, keputusan disimpan ke history lalu layar
+  /// ditutup. Bila memilih Cancel, user tetap di layar hasil.
   Future<void> _handleBack() async {
-    if (saving) return;
-    final navigator = Navigator.of(context);
+    if (saving || _exitDialogOpen) return;
+    _exitDialogOpen = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.tr('Are you sure you want to exit?')),
+        content: Text(
+          dialogContext.tr('Your decision will be saved to History.'),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('result-exit-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(dialogContext.tr('Cancel')),
+          ),
+          FilledButton(
+            key: const Key('result-exit-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(dialogContext.tr('Yes')),
+          ),
+        ],
+      ),
+    );
+    _exitDialogOpen = false;
+    if (confirmed != true || !mounted) return;
 
+    final navigator = Navigator.of(context);
     if (!saved) {
-      await _persistDecision();
+      final created = await _persistDecision();
       if (!mounted) return;
       // Dialog batas harian bisa memindahkan user ke Premium atau Dashboard.
       if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      // Simpan gagal: tetap di layar hasil supaya user bisa mencoba lagi.
+      if (created == null) return;
     }
 
-    navigator.pop();
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) navigator.pop();
+    });
   }
 
   /// Simpan keputusan ke history, tabel keputusan, dan tautkan hasil What-If.
@@ -384,7 +424,7 @@ class _ResultScreenState extends State<ResultScreen> {
         (sawScale ? score * 100 : score).toStringAsFixed(2);
 
     return PopScope(
-      canPop: saved,
+      canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         unawaited(_handleBack());

@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -122,7 +123,7 @@ class CatalogueScreen extends StatelessWidget {
     required List<IconData> subcategoryIcons,
     List<String?> customSubcategoryIcons = const [],
     // Tuning per illustration so all of them have the same visual height
-    // (~60px) and sit below the sparkles.
+    // (~60px) and sit below the header.
     double illustrationSize = 90,
     double illustrationTop = 82,
     double illustrationRight = 28,
@@ -184,18 +185,6 @@ class CatalogueScreen extends StatelessWidget {
                     size: illustrationSize,
                   ),
                 ),
-              ),
-
-              // CHANGED: two outlined sparkles (small + big)
-              Positioned(
-                right: 62,
-                top: 52,
-                child: IgnorePointer(child: _buildSparkle(9)),
-              ),
-              Positioned(
-                right: 44,
-                top: 56,
-                child: IgnorePointer(child: _buildSparkle(14)),
               ),
 
               Padding(
@@ -379,13 +368,6 @@ class CatalogueScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSparkle(double size) {
-    return CustomPaint(
-      size: Size(size, size),
-      painter: const _SparklePainter(color: Colors.white),
-    );
-  }
-
   Widget _categoryIcon(
     IconData icon,
     Color color, {
@@ -410,45 +392,6 @@ class CatalogueScreen extends StatelessWidget {
           : Icon(icon, color: _darkPurple, size: size * 0.5),
     );
   }
-}
-
-// Outlined 4-point sparkle star (decoration at the top-right of the card).
-class _SparklePainter extends CustomPainter {
-  final Color color;
-
-  const _SparklePainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color.withValues(alpha: 0.95)
-      ..style = PaintingStyle.fill;
-
-    // Thin same-color stroke to slightly round the star tips.
-    final tipPaint = Paint()
-      ..color = color.withValues(alpha: 0.95)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..strokeJoin = StrokeJoin.round;
-
-    final w = size.width;
-    final h = size.height;
-
-    final path = Path()
-      ..moveTo(w * 0.5, 0)
-      ..quadraticBezierTo(w * 0.6, h * 0.4, w, h * 0.5)
-      ..quadraticBezierTo(w * 0.6, h * 0.6, w * 0.5, h)
-      ..quadraticBezierTo(w * 0.4, h * 0.6, 0, h * 0.5)
-      ..quadraticBezierTo(w * 0.4, h * 0.4, w * 0.5, 0)
-      ..close();
-
-    canvas.drawPath(path, paint);
-    canvas.drawPath(path, tipPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SparklePainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 // Small custom shoe icon matching the Fashion subcategory icon.

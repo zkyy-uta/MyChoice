@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -206,7 +207,7 @@ class TechnologyScreen extends StatelessWidget {
     );
   }
 
-  // CHANGED: lavender card, bigger icon circle, sparkles, white tags (+N),
+  // Lavender card with a bigger icon circle, white tags (+N),
   // content-sized status chip and a bigger OPEN button.
   Widget _subcategoryCard({
     required BuildContext context,
@@ -231,123 +232,105 @@ class TechnologyScreen extends StatelessWidget {
           ),
         ],
       ),
-      child: Stack(
-        children: [
-          // Sparkles (top right)
-          Positioned(
-            right: 30,
-            top: 36,
-            child: IgnorePointer(child: _buildSparkle(24, glow: true)),
-          ),
-          Positioned(
-            right: 20,
-            top: 26,
-            child: IgnorePointer(child: _buildSparkle(8)),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icon, color: _plum, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        name,
-                        style: AppTypography.sectionInnerTitle.copyWith(
-                          color: _plum,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: _plum, size: 24),
                 ),
-                const SizedBox(height: 14),
-                _buildTagRow(context, allTags),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: incomplete
-                            ? const Color(0xFFF5E0BC)
-                            : const Color(0xFFB8F0B0),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        incomplete
-                            ? '1 Option Incomplete'
-                            : 'All Options Complete',
-                        style: TextStyle(
-                          color: incomplete
-                              ? const Color(0xFF6E5520)
-                              : const Color(0xFF2E6B33),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    name,
+                    style: AppTypography.sectionInnerTitle.copyWith(
+                      color: _plum,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
                     ),
-                    const Spacer(),
-                    SizedBox(
-                      height: 36,
-                      child: FilledButton(
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (context) =>
-                                  ManageSubcategoryScreen(subcategory: name),
-                            ),
-                          );
-                        },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: _plum,
-                          elevation: 3,
-                          shadowColor: Colors.black.withValues(alpha: 0.35),
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'OPEN',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            SizedBox(width: 6),
-                            Icon(Icons.arrow_forward_rounded, size: 18),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 14),
+            _buildTagRow(context, allTags),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: incomplete
+                        ? const Color(0xFFF5E0BC)
+                        : const Color(0xFFB8F0B0),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    incomplete ? '1 Option Incomplete' : 'All Options Complete',
+                    style: TextStyle(
+                      color: incomplete
+                          ? const Color(0xFF6E5520)
+                          : const Color(0xFF2E6B33),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                SizedBox(
+                  height: 36,
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (context) =>
+                              ManageSubcategoryScreen(subcategory: name),
+                        ),
+                      );
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: _plum,
+                      elevation: 3,
+                      shadowColor: Colors.black.withValues(alpha: 0.35),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'OPEN',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        SizedBox(width: 6),
+                        Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -439,59 +422,4 @@ class TechnologyScreen extends StatelessWidget {
       child: Text(text, maxLines: 1, style: _tagTextStyle()),
     );
   }
-
-  Widget _buildSparkle(double size, {bool glow = false}) {
-    return CustomPaint(
-      size: Size(size, size),
-      painter: _SparklePainter(color: Colors.white, glow: glow),
-    );
-  }
-}
-
-// Solid white 4-point sparkle star with slightly rounded tips.
-// glow: true adds a soft white glow behind the star.
-class _SparklePainter extends CustomPainter {
-  final Color color;
-  final bool glow;
-
-  const _SparklePainter({required this.color, this.glow = false});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    final path = Path()
-      ..moveTo(w * 0.5, 0)
-      ..quadraticBezierTo(w * 0.6, h * 0.4, w, h * 0.5)
-      ..quadraticBezierTo(w * 0.6, h * 0.6, w * 0.5, h)
-      ..quadraticBezierTo(w * 0.4, h * 0.6, 0, h * 0.5)
-      ..quadraticBezierTo(w * 0.4, h * 0.4, w * 0.5, 0)
-      ..close();
-
-    if (glow) {
-      final glowPaint = Paint()
-        ..color = color.withValues(alpha: 0.6)
-        ..style = PaintingStyle.fill
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-      canvas.drawPath(path, glowPaint);
-    }
-
-    final fill = Paint()
-      ..color = color.withValues(alpha: 0.97)
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(path, fill);
-
-    // Thin same-color stroke to slightly round the tips.
-    final tips = Paint()
-      ..color = color.withValues(alpha: 0.97)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(path, tips);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SparklePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.glow != glow;
 }

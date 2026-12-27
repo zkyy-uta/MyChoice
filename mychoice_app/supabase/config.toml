@@ -4,3 +4,10 @@ project_id = "mychoice"
 # Tanpa JWT supaya guest yang memakai publishable key tetap bisa menghitung.
 [functions.calculate-saw]
 verify_jwt = false
+
+# Proxy AI: API key provider hanya ada di secret server (AI_API_KEY).
+# Function ini memeriksa token login pengguna sendiri, jadi gerbang JWT
+# dimatikan agar bisa membalas error JSON yang jelas untuk tamu.
+[functions.ai-proxy]
+verify_jwt = false
+

@@ -1,32 +1,42 @@
-/// Konfigurasi AI untuk penjelasan hasil keputusan di halaman Detailed
-/// Analysis.
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'supabase_config.dart';
+
+/// AI configuration for the decision explanation and the AI weight
+/// suggestion (AI Suggestion) before SAW is calculated.
 ///
-/// AI dipanggil otomatis setelah hasil SAW siap, tetapi hanya bila tidak ada
-/// template database yang cocok dengan set prioritas pengguna. Template
-/// dipakai lebih dulu supaya token tidak terpakai. Bila AI tidak dikonfigurasi
-/// atau gagal, penjelasan prepared dari angka SAW tetap tampil.
+/// The AI provider API key and provider URL are NOT stored in the app and
+/// are NOT passed with `--dart-define`. Both stay on the server as secrets of
+/// the Supabase Edge Function `ai-proxy` (`AI_API_KEY`, `AI_API_BASE_URL`,
+/// `AI_MODEL`). The app only knows the public Supabase proxy URL and calls it
+/// with the signed-in user's Supabase access token.
 ///
-/// Kunci disimpan di build lewat `--dart-define`:
+/// Tests can set `AI_PROXY_URL` with `--dart-define` to point at a local mock
+/// server; that is a URL, not a secret.
 ///
-/// ```
-/// flutter run \
-///   --dart-define=AI_API_BASE_URL=https://contoh-provider/v1 \
-///   --dart-define=AI_API_KEY=xxxx \
-///   --dart-define=AI_MODEL=nama-model
-/// ```
-///
-/// Tanpa `--dart-define`, `isConfigured` bernilai false dan aplikasi berjalan
-/// seperti biasa memakai data katalog di Supabase.
+/// Without a login session, no token is sent. AI Suggestion asks the user to
+/// sign in, and the SAW explanation falls back to template/prepared text, so
+/// the rest of the app still works.
 class AiConfig {
   const AiConfig._();
 
-  static const String baseUrl = String.fromEnvironment('AI_API_BASE_URL');
-  static const String apiKey = String.fromEnvironment('AI_API_KEY');
-  static const String model = String.fromEnvironment('AI_MODEL');
+  /// Supabase Edge Function endpoint. Not a secret.
+  static const String proxyUrl = String.fromEnvironment(
+    'AI_PROXY_URL',
+    defaultValue: '${SupabaseConfig.url}/functions/v1/ai-proxy',
+  );
 
-  static bool get isConfigured => baseUrl.isNotEmpty && apiKey.isNotEmpty;
+  /// Public Supabase key required by the Edge Function gateway.
+  static const String publishableKey = SupabaseConfig.publishableKey;
 
-  /// Endpoint chat/completion, mis. `<baseUrl>/chat/completions`.
-  static String get chatCompletionsUrl =>
-      '${baseUrl.replaceAll(RegExp(r'/+$'), '')}/chat/completions';
+  static bool get isConfigured => proxyUrl.trim().isNotEmpty;
+
+  /// Access token of the signed-in Supabase user, or null for guests/unittest.
+  static String? currentAccessToken() {
+    try {
+      return Supabase.instance.client.auth.currentSession?.accessToken;
+    } catch (_) {
+      return null;
+    }
+  }
 }

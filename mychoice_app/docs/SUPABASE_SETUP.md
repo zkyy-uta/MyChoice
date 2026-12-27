@@ -149,13 +149,38 @@ di `pengguna`.
    sedikit berbeda tergantung versi Dashboard.
 2. Pastikan provider Email aktif.
 3. Aktifkan **Confirm email**, lalu simpan.
-4. Sesuaikan kebijakan password Supabase agar setidaknya memenuhi aturan
+4. Buka **Authentication → URL Configuration**. Isi **Site URL** dengan URL
+   web produksi aplikasi (jangan `http://localhost...`) dan tambahkan ke
+   **Redirect URLs**:
+   - `mychoice://login-callback` (wajib untuk Android/iOS),
+   - origin web produksi, misalnya `https://domain-web-anda.example`.
+
+   Aplikasi mendaftar dengan `emailRedirectTo: mychoice://login-callback` di
+   Android/iOS, jadi tautan konfirmasi harus membuka aplikasi langsung. Bila
+   `mychoice://login-callback` tidak ada di Redirect URLs, Supabase mengabaikan
+   redirect itu dan memakai Site URL (sering kali localhost).
+5. Buka **Authentication → Email Templates → Confirm signup**. Pastikan tautan
+   memakai `{{ .ConfirmationURL }}`, bukan `{{ .SiteURL }}` atau tautan
+   localhost yang ditulis manual. Contoh:
+
+   ```html
+   <h2>Konfirmasi email MyChoice</h2>
+   <p>Tekan tautan berikut untuk mengonfirmasi email Anda:</p>
+   <p><a href="{{ .ConfirmationURL }}">Konfirmasi email</a></p>
+   ```
+
+6. Sesuaikan kebijakan password Supabase agar setidaknya memenuhi aturan
    aplikasi: minimal 8 karakter, satu huruf besar, dan satu angka.
-5. Daftarkan akun uji dengan email yang inbox-nya dapat diakses.
-6. Buka email konfirmasi, ikuti tautannya, lalu login melalui aplikasi.
+7. Pasang ulang APK/IPA hasil build terbaru agar deep link
+   `mychoice://login-callback` terbaca di HP.
+8. Daftarkan akun uji dengan email yang inbox-nya dapat diakses.
+9. Buka email konfirmasi di HP, tekan tautannya, lalu login melalui aplikasi.
+   Di HP tautan harus membuka aplikasi MyChoice, bukan Chrome/localhost.
 
 Saat konfirmasi email aktif, pendaftaran dapat berhasil tanpa membuat sesi
 login. Aplikasi memberi tahu pengguna untuk mengonfirmasi email sebelum login.
+Pada web, tautan kembali ke origin web yang sedang dipakai; pada build web
+lokal (`localhost`) tautan akan tetap ke localhost hanya untuk pengujian lokal.
 
 ## 5. Aktifkan login Google
 

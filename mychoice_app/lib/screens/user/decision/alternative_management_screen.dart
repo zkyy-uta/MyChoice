@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
 import 'package:provider/provider.dart';
 import 'package:mychoice_app/features/alternative_management/presentation/providers/alternative_provider.dart';
@@ -345,8 +347,8 @@ class _CatalogMode extends StatelessWidget {
               Expanded(
                 child: TextField(
                   controller: inlineCustomController,
-                  decoration: const InputDecoration(
-                    hintText: 'Enter custom name',
+                  decoration: InputDecoration(
+                    hintText: context.tr('Enter custom name'),
                     isDense: true,
                   ),
                   onSubmitted: (_) => onInlineCustomAdd?.call(),
@@ -415,7 +417,7 @@ class _CustomMode extends StatelessWidget {
         TextField(
           controller: controller,
           decoration: InputDecoration(
-            hintText: 'Enter alternative name',
+            hintText: context.tr('Enter alternative name'),
             suffixIcon: IconButton(
               icon: const Icon(Icons.add),
               onPressed: onAdd,

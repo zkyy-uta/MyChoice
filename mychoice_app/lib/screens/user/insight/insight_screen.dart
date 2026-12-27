@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:provider/provider.dart';
 
 import '../../../features/decision_history/presentation/providers/decision_history_provider.dart';
@@ -615,7 +616,7 @@ class _WhatIfCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Icon(
-          Icons.auto_awesome_outlined,
+          Icons.info_outline_rounded,
           size: 17,
           color: AppColors.primary88,
         ),

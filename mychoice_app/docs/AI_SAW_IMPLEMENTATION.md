@@ -405,65 +405,82 @@ Untuk uji cepat kedua jalur:
 
 ## 5. Cara Kerja AI
 
-### 5.1 Konfigurasi build
+### 5.1 Konfigurasi dan keamanan API key
 
-AI memakai endpoint yang kompatibel dengan OpenAI `chat/completions`.
+Aplikasi **tidak** menyimpan API key provider dan **tidak** memanggil provider
+AI secara langsung. Semua panggilan AI lewat Supabase Edge Function
+`ai-proxy`:
+
+```
+Aplikasi Flutter ──(token login pengguna)──► Supabase Edge Function ai-proxy
+                                                     │
+                                                     │ API key dari secret server
+                                                     ▼
+                                              Provider AI (SumoPad)
+```
+
+API key (`AI_API_KEY`) dan base URL provider (`AI_API_BASE_URL`) hanya ada di
+server sebagai secret Supabase. Aplikasi hanya tahu URL publik proxy
+`https://<project-ref>.supabase.co/functions/v1/ai-proxy`, yang tidak rahasia.
+
+Jangan pernah mengirim `AI_API_KEY` lewat `--dart-define`,
+`--dart-define-from-file`, atau menaruhnya di kode aplikasi. Nilai yang masuk
+ke build aplikasi bisa diambil pengguna dengan membongkar aplikasi. File
+`.env.example` sekarang hanya berisi petunjuk, bukan key.
+
+**Langkah setup server (dilakukan developer, sekali):**
 
 ```bash
-flutter run \
-  --dart-define=AI_API_BASE_URL=https://provider.example/v1 \
-  --dart-define=AI_API_KEY=xxxx \
-  --dart-define=AI_MODEL=nama-model
+# 1. Rotasi key lama bila pernah terlihat orang lain, lalu set secret baru:
+supabase secrets set \
+  --project-ref mwthzxveegbjpiujolzb \
+  AI_API_KEY=sk-xxxx \
+  AI_API_BASE_URL=https://ai.sumopod.com/v1 \
+  AI_MODEL=deepseek-v4-flash
+
+# 2. Deploy function:
+supabase functions deploy ai-proxy --project-ref mwthzxveegbjpiujolzb
+
+# 3. (Opsional, ada di migration) batas harian per pengguna:
+supabase db push --remote=mwthzxveegbjpiujolzb
 ```
 
-PowerShell:
+Dengan `config.toml` (`[functions.ai-proxy] verify_jwt = false`), function
+memeriksa sendiri token login pengguna lewat Supabase Auth. Tamu dan sesi
+anonim ditolak (HTTP 401). Batas pemakaian: 10 permintaan per menit per
+pengguna dan 40 per hari per pengguna (ubah lewat secret `AI_DAILY_LIMIT`).
+Bila migration `20261223000000_ai_usage_rate_limit.sql` belum diterapkan,
+batas harian memakai memori function sebagai cadangan.
 
-```powershell
-flutter run `
-  --dart-define=AI_API_BASE_URL=https://provider.example/v1 `
-  --dart-define=AI_API_KEY=xxxx `
-  --dart-define=AI_MODEL=nama-model
+Prompt, nama model, `temperature`, dan `max_tokens` dibuat di server. Aplikasi
+hanya mengirim data terstruktur (`task: suggest` atau `task: explain`), jadi
+function tidak bisa dipakai sebagai gerbang chat bebas. Pesan error provider
+tidak diteruskan ke pengguna.
+
+Menjalankan aplikasi tidak butuh flag AI lagi:
+
+```bash
+flutter run
 ```
 
-Tanpa `AI_API_BASE_URL` dan `AI_API_KEY`, `AiConfig.isConfigured` bernilai
-false. Aplikasi tetap berjalan dan memakai template/prepared.
-
-Kunci tidak ditulis ke kode, tidak masuk git, dan tidak ditampilkan di UI.
+Tanpa sesi login, AI Suggestion meminta pengguna masuk, dan penjelasan SAW
+memakai template/prepared. Aplikasi tetap berjalan.
 
 #### Contoh: Sumopod
 
 Base URL Sumopod adalah `https://ai.sumopod.com/v1`, **bukan**
-`https://api-services.sumopod.com`. Endpoint yang dipanggil aplikasi menjadi
-`https://ai.sumopod.com/v1/chat/completions`.
-
-```powershell
-flutter run `
-  --dart-define=AI_API_BASE_URL=https://ai.sumopod.com/v1 `
-  --dart-define=AI_API_KEY=sk-xxxx `
-  --dart-define=AI_MODEL=deepseek-v4-flash
-```
-
-Model harus ada di daftar model yang diizinkan untuk kunci itu. Daftarnya bisa
-dicek dengan:
-
-```bash
-curl https://ai.sumopod.com/v1/models -H "Authorization: Bearer sk-xxxx"
-```
-
-Bila model tidak diizinkan, server membalas HTTP 403 dan aplikasi memakai teks
-prepared. Sumopod mengizinkan CORS, jadi build web (Chrome/Edge) juga bisa
-memanggil AI langsung.
+`https://api-services.sumopod.com`. Nilai ini disimpan di secret server
+`AI_API_BASE_URL`, bukan di aplikasi.
 
 ### 5.2 Isi permintaan
 
-`AiAnalysisService` mengirim:
+`AiAnalysisService` mengirim ke proxy:
 
-- model dari `AI_MODEL`,
-- `temperature: 0.2`,
-- `max_tokens: 700`,
-- pesan sistem: AI hanya menjelaskan angka, tidak menambah data,
-- pesan pengguna: tabel hasil SAW per opsi (nilai mentah, normalized, bobot,
-  kontribusi poin), kategori, subkategori, dan pertanyaan:
+- `task: explain`,
+- kategori, subkategori, nama opsi teratas, dan bahasa (`indonesian`),
+- daftar baris hasil SAW (nilai mentah, normalized, bobot, kontribusi poin).
+
+Server lalu membangun pesan sistem dan pesan pengguna berikut:
 
 > Why is Option A recommended, and why were the other options not recommended?
 
@@ -531,14 +548,20 @@ Yang berubah pada iterasi ini:
 | `lib/screens/user/decision/criteria_selection_screen.dart` | Form kriteria tanpa pilihan Benefit/Cost |
 | `lib/screens/user/decision/create_decision_screen.dart` | Menampilkan arah kriteria dan preview saat menambah kriteria |
 | `lib/features/decision_engine/data/services/decision_explanation_service.dart` | Urutan template → AI → prepared, signature, cache |
-| `lib/features/decision_engine/data/services/ai_analysis_service.dart` | Panggilan HTTP ke provider AI |
+| `lib/features/decision_engine/data/services/ai_analysis_service.dart` | Panggilan HTTP ke proxy AI Supabase |
 | `lib/features/decision_engine/domain/entities/decision_explanation.dart` | Entity penjelasan + sumber + status |
 | `lib/features/decision_engine/domain/repositories/decision_explanation_template_repository.dart` | Interface pencarian template |
 | `lib/features/decision_engine/data/repositories/supabase_decision_explanation_template_repository.dart` | Query tabel template |
 | `lib/screens/user/decision/result_screen.dart` | Menyiapkan penjelasan otomatis setelah hasil tampil |
 | `lib/screens/user/decision/detail_analysis_screen.dart` | Menampilkan penjelasan tanpa tombol AI |
 | `lib/app.dart` | Provider repository template |
-| `lib/core/config/ai_config.dart` | Konfigurasi `--dart-define` |
+| `lib/core/config/ai_config.dart` | URL proxy AI dan token sesi pengguna; tanpa API key |
+| `lib/core/config/supabase_config.dart` | URL dan publishable key Supabase (bukan rahasia) |
+| `supabase/functions/ai-proxy/index.ts` | Edge function proxy AI: verifikasi login, batas pemakaian, prompt, API key di server |
+| `supabase/migrations/20261223000000_ai_usage_rate_limit.sql` | Tabel kuota harian AI + RPC (belum diterapkan ke remote) |
+| `test/ai_security_test.dart` | Memindai kode aplikasi: tanpa API key, URL provider, atau endpoint chat langsung |
+| `test/ai_security_build_test.dart` | Memindai hasil build Flutter: tanpa key, URL provider, atau endpoint chat langsung |
+| `supabase/functions/ai-proxy/index_test.ts` | Uji HTTP function lokal: 401 tanpa token, tolak token salah/anonim, key hanya di server |
 | `supabase/migrations/20261212000000_decision_explanation_templates.sql` | Tabel template + RLS |
 | `supabase/migrations/20261213000000_seed_decision_explanation_templates.sql` | 18 baris template, satu per subkategori |
 | `test/criterion_classifier_test.dart` | Test classifier + tipe di matriks SAW |
@@ -564,15 +587,16 @@ Perintah ini mengubah database. Jalankan hanya setelah disetujui.
 
 ### 8.2 Aplikasi dengan AI
 
+Setelah secret dan edge function `ai-proxy` di-deploy (lihat 5.1), jalankan
+aplikasi seperti biasa tanpa flag AI:
+
 ```bash
 cd mychoice_app
-flutter run ^
-  --dart-define=AI_API_BASE_URL=https://provider.example/v1 ^
-  --dart-define=AI_API_KEY=xxxx ^
-  --dart-define=AI_MODEL=nama-model
+flutter run
 ```
 
-Di Git Bash gunakan `\` untuk lanjutan baris.
+Pengguna harus login untuk memakai fitur AI. Tamu tetap bisa memakai
+template/prepared.
 
 ### 8.3 Tanpa AI
 
@@ -629,9 +653,8 @@ kompatibel dengan OpenAI. Server ini hanya untuk uji lokal.
    ```bash
    cd mychoice_app
    flutter test test/ai_analysis_live_test.dart \
-     --dart-define=AI_API_BASE_URL=http://127.0.0.1:8799/v1 \
-     --dart-define=AI_API_KEY=test-key \
-     --dart-define=AI_MODEL=mock-model
+     --dart-define=AI_PROXY_URL=http://127.0.0.1:8799/ai-proxy \
+     --dart-define=AI_ACCESS_TOKEN=test-token
    ```
 
 4. Periksa `capture.json` untuk melihat request yang benar-benar dikirim.
@@ -682,58 +705,49 @@ Test baru mencakup:
 
 `flutter build web` berhasil.
 
-### 9.4 Verifikasi jalur AI (dijalankan)
+### 9.4 Verifikasi jalur AI setelah proxy
 
-Tidak ada kunci provider nyata di mesin ini. Jalur AI diverifikasi dengan
-server mock lokal yang kompatibel dengan OpenAI, memakai HTTP sungguhan
-(bukan objek palsu di dalam test).
+Pengujian keamanan yang tersedia:
 
-Perintah yang dijalankan:
+1. **Kode aplikasi** — `flutter test test/ai_security_test.dart`:
+   - tidak ada `AI_API_KEY`, `AI_API_BASE_URL`, `AI_MODEL`, host provider,
+     `chat/completions`, atau pola key `sk-...` di kode Dart aplikasi,
+   - aplikasi hanya membaca `AI_PROXY_URL` dari environment build,
+   - service AI hanya mengirim request ke `_proxyUrl`,
+   - `.env.example` tidak berisi key/URL provider.
+2. **Build aplikasi** — test memindai isi `build/web` dan gagal bila ada key,
+   URL provider, atau endpoint chat langsung. Untuk membuktikan nilai
+   `--dart-define` tidak ikut masuk build, build dengan canary lalu pindai:
 
-```bash
-flutter test test/ai_analysis_live_test.dart \
-  --dart-define=AI_API_BASE_URL=http://127.0.0.1:8799/v1 \
-  --dart-define=AI_API_KEY=test-key \
-  --dart-define=AI_MODEL=mock-model
-```
+   ```bash
+   flutter build web \
+     --dart-define=AI_API_KEY=sk-CANARY1234567890abcdef \
+     --dart-define=AI_API_BASE_URL=https://ai.sumopod.com/v1 \
+     --dart-define=AI_MODEL=canary-model
+   AI_BUILD_CANARY=sk-CANARY1234567890abcdef flutter test test/ai_security_build_test.dart
+   ```
 
-Hasil: **2 test lulus** (`All tests passed!`, exit code 0).
+   Hasil di mesin ini: build berhasil dan scan lulus. Build Android/iOS belum
+   diuji dengan canary; scan kode sumber berlaku untuk semua platform.
+3. **Endpoint proxy** — `npx deno test --allow-net --allow-env --allow-run supabase/functions/ai-proxy/index_test.ts`:
+   test menjalankan `index.ts` sungguhan di port lokal dengan mock Supabase
+   Auth/RPC dan mock provider. Hasil: 7 langkah lulus, mencakup:
+   - POST tanpa `Authorization` → 401, provider dan Supabase Auth tidak dipanggil,
+   - token non-Bearer/kosong → 401,
+   - token Supabase tidak valid → 401, provider tidak dipanggil,
+   - sesi anonim → 401, provider tidak dipanggil,
+   - task tak dikenal → 400, provider tidak dipanggil,
+   - request valid → 200; provider menerima key server, model/prompt dari
+     server; field `model`, `max_tokens`, `messages` dari client diabaikan;
+     respons tidak berisi key atau URL provider,
+   - task `explain` dengan `indonesian: true` meminta jawaban bahasa Indonesia.
 
-Test 1: AI dipanggil otomatis, tanpa tombol, saat tidak ada template.
+Yang **belum** diverifikasi di mesin ini:
 
-Test 2: template yang cocok dipakai dan AI tidak dipanggil.
-
-Request yang benar-benar diterima server mock:
-
-```
-path: /v1/chat/completions
-auth: Bearer test-key
-model: mock-model
-temperature: 0.2
-```
-
-Isi prompt yang dikirim (dipersingkat):
-
-```
-Computed result:
-#1 Option A: 100.00/100. Price: raw 10000000, normalized 1.0000,
-   weight 50.0%, points 50.00; RAM: raw 16.00, normalized 1.0000,
-   weight 50.0%, points 50.00.
-#2 Option B: 66.65/100. Price: raw 12000000, normalized 0.8330,
-   weight 50.0%, points 41.65; RAM: raw 8.00, normalized 0.5000,
-   weight 50.0%, points 25.00.
-```
-
-Artinya: kunci dan model dari `--dart-define` terkirim, endpoint benar,
-prompt berisi angka SAW asli (bukan angka karangan), dan jawaban model
-dipakai sebagai penjelasan AI.
-
-Yang **belum** diverifikasi:
-
-- provider AI nyata (butuh kunci),
-- tampilan visual layar di perangkat/emulator,
-- migration template di database remote,
-- edge function `calculate-saw` di Supabase remote.
+- deploy edge function `ai-proxy` dan secret Supabase (butuh akses project),
+- provider AI nyata lewat proxy,
+- migration kuota AI di database remote,
+- tampilan visual layar di perangkat/emulator.
 
 ---
 
@@ -742,7 +756,7 @@ Yang **belum** diverifikasi:
 1. Terapkan migration template agar jalur "template tanpa token" aktif di
    database remote.
 2. Deploy edge function `calculate-saw` bila ingin hitungan backend dipakai.
-3. Isi kunci AI lewat `--dart-define` untuk menguji provider nyata.
+3. Set secret `AI_API_KEY` di Supabase (jangan di aplikasi), deploy `ai-proxy`, lalu uji provider nyata.
 4. Cek tampilan di perangkat: form kriteria, label arah, dan Detailed Analysis.
 5. Tambah template untuk set prioritas yang sering dipakai. Setiap template
    menghemat satu panggilan AI.

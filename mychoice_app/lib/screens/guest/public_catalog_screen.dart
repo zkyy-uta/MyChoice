@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
@@ -89,7 +91,7 @@ class _PublicCatalogScreenState extends State<PublicCatalogScreen> {
                 child: TextField(
                   controller: _searchController,
                   decoration: InputDecoration(
-                    hintText: 'Search categories...',
+                    hintText: context.tr('Search categories...'),
                     filled: true,
                     fillColor: Colors.white.withValues(alpha: 0.9),
                     border: OutlineInputBorder(

@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -124,8 +126,8 @@ class _ResetPasswordCodeScreenState extends State<ResetPasswordCodeScreen> {
                         ],
                         keyboardType: TextInputType.number,
                         textInputAction: TextInputAction.done,
-                        decoration: const InputDecoration(
-                          hintText: 'Verification code',
+                        decoration: InputDecoration(
+                          hintText: context.tr('Verification code'),
                         ),
                         validator: (value) {
                           if (value == null || value.trim().length != 8) {

@@ -65,4 +65,24 @@ dan setiap baris menyimpan URL serta tanggal cek.
 snapshot. Function ini tidak mengarang harga: item yang tidak ada di kiriman
 akan dilewati dan dilaporkan gagal.
 
-Dokumen penjelasan lengkap: [`../../SUMBER_DATA_DAN_HARGA_REAL_TIME.md`](../../SUMBER_DATA_DAN_HARGA_REAL_TIME.md).
+`functions/ai-proxy` adalah satu-satunya jalur panggilan AI dari aplikasi.
+API key provider hanya disimpan sebagai secret server (`AI_API_KEY`,
+`AI_API_BASE_URL`, `AI_MODEL`), bukan di aplikasi. Function memeriksa token
+login pengguna dan membatasi pemakaian per pengguna.
+
+```bash
+supabase secrets set \
+  --project-ref mwthzxveegbjpiujolzb \
+  AI_API_KEY=sk-xxxx \
+  AI_API_BASE_URL=https://ai.sumopod.com/v1 \
+  AI_MODEL=deepseek-v4-flash
+supabase functions deploy ai-proxy --project-ref mwthzxveegbjpiujolzb
+```
+
+Migration `20261223000000_ai_usage_rate_limit.sql` menambah tabel kuota harian
+`ai_usage` dan RPC `consume_ai_quota`. Migration ini belum diterapkan ke
+database remote.
+
+Dokumen penjelasan lengkap: [`../../SUMBER_DATA_DAN_HARGA_REAL_TIME.md`](../../SUMBER_DATA_DAN_HARGA_REAL_TIME.md)
+untuk katalog, dan [`../docs/AI_SAW_IMPLEMENTATION.md`](../docs/AI_SAW_IMPLEMENTATION.md)
+untuk alur AI dan keamanannya.

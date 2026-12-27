@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 
 import '../../../core/entities/user_plan.dart';
 import '../../../core/theme/app_colors.dart';
@@ -344,7 +346,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                 color: AppColors.textPrimary,
                               ),
                               decoration: InputDecoration(
-                                hintText: 'Search Decisions...',
+                                hintText: context.tr('Search Decisions...'),
                                 hintStyle: AppTypography.small.copyWith(
                                   color: AppColors.textSecondary,
                                 ),

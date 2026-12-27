@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -369,7 +371,7 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                                 color: AppColors.textPrimary,
                               ),
                               decoration: InputDecoration(
-                                hintText: 'Write your review here...',
+                                hintText: context.tr('Write your review here...'),
                                 hintStyle: AppTypography.small.copyWith(
                                   color: AppColors.textSecondary,
                                 ),

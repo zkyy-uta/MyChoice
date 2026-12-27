@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:mychoice_app/core/localization/localized_text.dart';
 import 'package:provider/provider.dart';
 import 'package:mychoice_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mychoice_app/core/localization/app_strings.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
@@ -35,8 +37,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
     if (!_agreedToTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please accept the Terms and Conditions to continue.'),
+        SnackBar(
+          content: Text(
+            context.tr('Please accept the Terms and Conditions to continue.'),
+          ),
         ),
       );
       return;
@@ -63,14 +67,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Check your email'),
-          content: const Text(
-            'Account successfully created! Please check your email inbox to verify your email address before logging in.',
+          title: Text(dialogContext.tr('Check your email')),
+          content: Text(
+            dialogContext.tr(
+              'Account successfully created! Please check your email inbox to verify your email address before logging in.',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('OK'),
+              child: Text(dialogContext.tr('OK')),
             ),
           ],
         ),
@@ -89,7 +95,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Registration Failed'),
+        title: Text(context.tr('Registration Failed')),
         content: Text(message),
         actions: [
           TextButton(
@@ -122,22 +128,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: IconButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.arrow_back),
-                        ),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.arrow_back),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        'Create your\nAccount',
+                        context.tr('Create your\nAccount'),
                         style: AppTypography.screenTitle,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        'Join MyChoice to make better decisions with clear, '
-                        'side-by-side comparisons.',
+                        context.tr(
+                          'Join MyChoice to make better decisions with clear, '
+                          'side-by-side comparisons.',
+                        ),
                         style: AppTypography.body,
                       ),
                       const SizedBox(height: AppSpacing.xxl),
@@ -147,8 +156,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         textInputAction: TextInputAction.next,
                         textCapitalization: TextCapitalization.words,
                         autofillHints: const [AutofillHints.name],
-                        decoration: const InputDecoration(
-                          hintText: 'Full name',
+                        decoration: InputDecoration(
+                          hintText: context.tr('Full name'),
                         ),
                         validator: validateName,
                       ),
@@ -159,8 +168,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         autofillHints: const [AutofillHints.email],
-                        decoration: const InputDecoration(
-                          hintText: 'Email',
+                        decoration: InputDecoration(
+                          hintText: context.tr('Email'),
                         ),
                         validator: validateEmail,
                       ),
@@ -172,9 +181,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         textInputAction: TextInputAction.done,
                         autofillHints: const [AutofillHints.newPassword],
                         decoration: InputDecoration(
-                          hintText: 'Password',
-                          helperText:
-                              'At least 8 characters, 1 uppercase, 1 number',
+                          hintText: context.tr('Password'),
+                          helperText: context.tr(
+                            'At least 8 characters, 1 uppercase, 1 number',
+                          ),
                           helperMaxLines: 2,
                           suffixIcon: IconButton(
                             onPressed: () => setState(
@@ -210,7 +220,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   top: AppSpacing.md,
                                 ),
                                 child: Text(
-                                  'I agree to the Terms and Conditions',
+                                  context.tr(
+                                    'I agree to the Terms and Conditions',
+                                  ),
                                   style: AppTypography.small.copyWith(
                                     color: AppColors.textPrimary,
                                   ),
@@ -239,7 +251,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                       ),
                                     )
                                   : Text(
-                                      'Create Account',
+                                      context.tr('Create Account'),
                                       style: AppTypography.buttonLarge,
                                     ),
                             ),
@@ -252,7 +264,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'Already have an account? ',
+                              context.tr('Already have an account? '),
                               style: AppTypography.body,
                             ),
                             TextButton(
@@ -260,7 +272,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 '/login',
                               ),
                               child: Text(
-                                'Sign In',
+                                context.tr('Sign In'),
                                 style: AppTypography.buttonMedium.copyWith(
                                   color: AppColors.info80,
                                 ),

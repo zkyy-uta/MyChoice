@@ -5,6 +5,7 @@ import 'package:mychoice_app/features/decision_engine/domain/entities/decision_e
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_matrix.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_result.dart';
 import 'package:mychoice_app/features/decision_engine/domain/repositories/decision_explanation_template_repository.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/decision_explanation_localizer.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/decision_narrative.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/saw_input_builder.dart';
 
@@ -42,6 +43,7 @@ class DecisionExplanationService {
     required String subcategory,
     List<String> excludedCriteria = const [],
     Map<String, double>? priorities,
+    bool indonesian = false,
   }) async {
     final narrative = DecisionNarrative.build(
       result: result,
@@ -49,6 +51,7 @@ class DecisionExplanationService {
       weights: weights,
       matrix: matrix,
       excludedCriteria: excludedCriteria,
+      indonesian: indonesian,
     );
     final signature = buildSignature(
       criteriaMap: criteriaMap,
@@ -59,12 +62,15 @@ class DecisionExplanationService {
       result: result,
       subcategory: subcategory,
       signature: signature,
+      indonesian: indonesian,
     );
     final cached = _cache[cacheKey];
     if (cached != null) return cached;
 
     final preparedText = narrative == null
-        ? 'The SAW result is available, but the explanation could not be built.'
+        ? (indonesian
+              ? 'Hasil SAW tersedia, tetapi penjelasan tidak dapat dibuat.'
+              : 'The SAW result is available, but the explanation could not be built.')
         : '${narrative.summary}\n\n${narrative.headToHead}';
 
     final template = await _findTemplate(
@@ -72,7 +78,14 @@ class DecisionExplanationService {
       signature: signature,
     );
     if (template != null && narrative != null) {
-      final filled = _fillTemplate(template, narrative);
+      final localizedTemplate = indonesian
+          ? (DecisionExplanationLocalizer.translate(template) ?? template)
+          : template;
+      final filled = _fillTemplate(
+        localizedTemplate,
+        narrative,
+        indonesian: indonesian,
+      );
       if (filled != null) {
         final explanation = DecisionExplanation(
           text: filled,
@@ -97,6 +110,7 @@ class DecisionExplanationService {
           weights: weights,
           category: category,
           subcategory: subcategory,
+          indonesian: indonesian,
         );
         final explanation = DecisionExplanation(
           text: text,
@@ -178,6 +192,7 @@ class DecisionExplanationService {
     required DecisionResult result,
     required String subcategory,
     required String signature,
+    required bool indonesian,
   }) {
     final ranking = result.ranking
         .map(
@@ -186,7 +201,7 @@ class DecisionExplanationService {
               '${ranked.compositeScore.toStringAsFixed(2)}',
         )
         .join('>');
-    return '${subcategory.trim().toLowerCase()}|$signature|$ranking';
+    return '${subcategory.trim().toLowerCase()}|$signature|${indonesian ? 'id' : 'en'}|$ranking';
   }
 
   static String _formatWeight(double value) {
@@ -196,26 +211,33 @@ class DecisionExplanationService {
 
   /// Isi placeholder dengan angka hasil SAW. Template yang memakai placeholder
   /// tidak dikenal dianggap tidak valid, lalu AI/prepared dipakai.
-  static String? _fillTemplate(String template, DecisionNarrative narrative) {
+  static String? _fillTemplate(
+    String template,
+    DecisionNarrative narrative, {
+    bool indonesian = false,
+  }) {
     final other = narrative.comparisons.isEmpty
         ? null
         : narrative.comparisons.first;
+    final noOption = indonesian ? 'tidak ada opsi lain' : 'no other option';
+    final notAvailable = indonesian ? 'tidak tersedia' : 'not available';
+    final noCriterion = indonesian ? 'tidak ada kriteria' : 'no criterion';
     final values = <String, String>{
       'top': narrative.topName,
       'top_score': narrative.topScore.toStringAsFixed(2),
-      'runner_up': narrative.runnerUpName ?? 'no other option',
+      'runner_up': narrative.runnerUpName ?? noOption,
       'runner_up_score':
-          narrative.runnerUpScore?.toStringAsFixed(2) ?? 'not available',
+          narrative.runnerUpScore?.toStringAsFixed(2) ?? notAvailable,
       'summary': narrative.summary,
       'head_to_head': narrative.headToHead,
       'key_insight': narrative.keyInsight,
       'excluded_note': narrative.excludedNote ?? '',
-      'other_option': other?.name ?? 'no other option',
-      'other_score': other?.score.toStringAsFixed(2) ?? 'not available',
-      'other_gap': other?.gap.toStringAsFixed(2) ?? 'not available',
-      'other_criterion': other?.criterionName ?? 'no criterion',
+      'other_option': other?.name ?? noOption,
+      'other_score': other?.score.toStringAsFixed(2) ?? notAvailable,
+      'other_gap': other?.gap.toStringAsFixed(2) ?? notAvailable,
+      'other_criterion': other?.criterionName ?? noCriterion,
       'other_criterion_gap':
-          other?.criterionGap.toStringAsFixed(2) ?? 'not available',
+          other?.criterionGap.toStringAsFixed(2) ?? notAvailable,
     };
 
     var text = template;
