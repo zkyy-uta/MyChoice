@@ -4,13 +4,11 @@ import '../../domain/entities/katalog_item.dart';
 import '../../domain/entities/katalog_overview.dart';
 import '../../domain/repositories/katalog_repository.dart';
 
-/// Implementasi katalog menggunakan Supabase (tabel pilihan_katalog + relasi).
+/// Implementasi katalog menggunakan Supabase.
 class SupabaseKatalogRepository implements KatalogRepository {
   SupabaseKatalogRepository(this._client);
-
   final SupabaseClient _client;
 
-  /// Reads category metadata and catalogue coverage without requiring login.
   @override
   Future<KatalogOverview> getOverview() async {
     final categoryRows = await _client
@@ -30,9 +28,20 @@ class SupabaseKatalogRepository implements KatalogRepository {
         .where((sub) => categoryIds.contains(sub.categoryId))
         .toList();
 
+    final popularIds = <int>[];
+    try {
+      final rows = await _client.rpc('get_popular_subcategories');
+      for (final row in rows as List<dynamic>) {
+        popularIds.add((row['id_sub_kategori'] as num).toInt());
+      }
+    } catch (_) {
+      // Keep catalogue browsing available; never substitute fake popularity.
+      popularIds.clear();
+    }
     return KatalogOverview(
       categories: categories,
       subcategories: subcategories,
+      popularSubcategoryIds: List<int>.unmodifiable(popularIds),
     );
   }
 
@@ -51,13 +60,7 @@ class SupabaseKatalogRepository implements KatalogRepository {
     }).toList();
   }
 
-  @override
-  Future<List<KatalogItem>> getKatalog({
-    String? kategori,
-    String? subKategori,
-  }) async {
-    try {
-      var query = _client.from('catalog_options').select('''
+  static const _catalogColumns = '''
             id_pilihan_katalog,
             id_sub_kategori,
             nama_pilihan,
@@ -77,15 +80,18 @@ class SupabaseKatalogRepository implements KatalogRepository {
             price_verification_status,
             price_note,
             subcategories!inner(nama_sub_kategori, categories!inner(nama_kategori))
-          ''');
+          ''';
 
+  @override
+  Future<List<KatalogItem>> getKatalog({String? kategori, String? subKategori}) async {
+    try {
+      var query = _client.from('catalog_options').select(_catalogColumns);
       if (kategori != null && kategori.isNotEmpty) {
         query = query.eq('subcategories.categories.nama_kategori', kategori);
       }
       if (subKategori != null && subKategori.isNotEmpty) {
         query = query.eq('subcategories.nama_sub_kategori', subKategori);
       }
-
       final response = await query.order('nama_pilihan');
       return _mapRows(response as List<dynamic>);
     } on PostgrestException catch (e) {
@@ -103,32 +109,10 @@ class SupabaseKatalogRepository implements KatalogRepository {
   @override
   Future<KatalogItem?> getById(String idPilihanKatalog) async {
     try {
-      final response = await _client
-          .from('catalog_options')
-          .select('''
-            id_pilihan_katalog,
-            id_sub_kategori,
-            nama_pilihan,
-            harga,
-            spesifikasi,
-            rating,
-            atribut,
-            mata_uang,
-            sumber_url,
-            lisensi_data,
-            brand,
-            release_year,
-            source_marketplace,
-            source_store_name,
-            source_product_url,
-            price_checked_at,
-            price_verification_status,
-            price_note,
-            subcategories!inner(nama_sub_kategori, categories!inner(nama_kategori))
-          ''')
+      final response = await _client.from('catalog_options')
+          .select(_catalogColumns)
           .eq('id_pilihan_katalog', idPilihanKatalog)
           .maybeSingle();
-
       if (response == null) return null;
       return _mapRows([response])[0];
     } on PostgrestException catch (e) {
@@ -145,27 +129,21 @@ class SupabaseKatalogRepository implements KatalogRepository {
     required List<Map<String, dynamic>> pilihanKatalog,
   }) async {
     try {
-      final response = await _client.functions.invoke(
-        'seed-catalog',
-        body: {
-          'kategori': kategori,
-          'sub_kategori': subKategori,
-          'pilihan_katalog': pilihanKatalog,
-          'reseed': true,
-        },
-      );
+      final response = await _client.functions.invoke('seed-catalog', body: {
+        'kategori': kategori,
+        'sub_kategori': subKategori,
+        'pilihan_katalog': pilihanKatalog,
+        'reseed': true,
+      });
       final body = response.data;
       if (body is! Map || body['detail'] is! Map) {
         throw const FormatException('Respons seeding katalog tidak valid.');
       }
-
       final detail = body['detail'] as Map;
       final result = <String, int>{};
       for (final entry in detail.entries) {
         if (entry.key is! String || entry.value is! num) {
-          throw const FormatException(
-            'Detail respons seeding katalog tidak valid.',
-          );
+          throw const FormatException('Detail respons seeding katalog tidak valid.');
         }
         result[entry.key as String] = (entry.value as num).toInt();
       }

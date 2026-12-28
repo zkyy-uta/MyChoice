@@ -6,6 +6,7 @@ import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
+import 'package:mychoice_app/core/widgets/guest_bottom_navigation.dart';
 import 'package:mychoice_app/core/utils/decision_key.dart';
 import 'package:mychoice_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:mychoice_app/features/auth/presentation/widgets/authentication_gate_dialog.dart';
@@ -564,11 +565,13 @@ class _GuestCreateDecisionScreenState extends State<GuestCreateDecisionScreen> {
             ],
           ),
         ),
-        bottomNavigationBar: _GuestBottomNav(
-          selectedIndex: 1,
+        bottomNavigationBar: GuestBottomNavigation(
+          selectedIndex: -1,
           onTap: (index) {
             if (index == 0) {
               Navigator.of(context).pushNamed('/guest-home');
+            } else if (index == 1) {
+              Navigator.of(context).pushNamed('/guest-explore');
             } else if (index == 2) {
               Navigator.of(context).pushNamed('/login');
             }
@@ -1436,107 +1439,6 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Guest Bottom Navigation — Home, Explore, Sign In
-class _GuestBottomNav extends StatelessWidget {
-  final int selectedIndex;
-  final ValueChanged<int> onTap;
-
-  const _GuestBottomNav({required this.selectedIndex, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow,
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _GuestNavItem(
-                icon: Icons.home,
-                label: 'Home',
-                isSelected: selectedIndex == 0,
-                onTap: () => onTap(0),
-              ),
-              _GuestNavItem(
-                icon: Icons.explore,
-                label: 'Explore',
-                isSelected: selectedIndex == 1,
-                onTap: () => onTap(1),
-              ),
-              _GuestNavItem(
-                icon: Icons.login,
-                label: 'Sign In',
-                isSelected: selectedIndex == 2,
-                onTap: () => onTap(2),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GuestNavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _GuestNavItem({
-    required this.icon,
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            decoration: BoxDecoration(
-              color: AppColors.primary88.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              color: isSelected ? AppColors.primary88 : AppColors.textTertiary,
-              size: AppSpacing.iconMd,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: AppTypography.extraSmallSemibold.copyWith(
-              color: isSelected ? AppColors.primary88 : AppColors.textTertiary,
-            ),
-          ),
-        ],
       ),
     );
   }
