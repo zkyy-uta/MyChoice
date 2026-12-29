@@ -3,6 +3,7 @@ import 'package:mychoice_app/core/theme/app_colors.dart';
 import 'package:mychoice_app/core/theme/app_spacing.dart';
 import 'package:mychoice_app/core/theme/app_typography.dart';
 import 'package:mychoice_app/core/widgets/mobile_background.dart';
+import 'package:mychoice_app/core/widgets/guest_bottom_navigation.dart';
 import 'package:mychoice_app/features/katalog/data/repositories/supabase_katalog_repository.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_overview.dart';
 import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
@@ -30,7 +31,12 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
 
   Future<KatalogOverview> _loadOverview() async {
     try {
-      return await _repository.getOverview();
+      debugPrint('Guest catalogue: loading overview...');
+      final data = await _repository.getOverview().timeout(
+        const Duration(seconds: 20),
+      );
+      debugPrint('Guest catalogue: loaded successfully.');
+      return data;
     } catch (error) {
       debugPrint('Guest catalogue load failed: $error');
       rethrow;
@@ -38,8 +44,11 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
   }
 
   Future<void> _refresh() async {
+    if (!mounted) return;
     final next = _loadOverview();
-    setState(() => _overview = next);
+    setState(() {
+      _overview = next;
+    });
     try {
       await next;
     } catch (_) {
@@ -76,68 +85,84 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
           child: RefreshIndicator(
             onRefresh: _refresh,
             child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(AppSpacing.md),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md + 8,
+              AppSpacing.md + 10,
+              AppSpacing.md + 8,
+              AppSpacing.md,
+            ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── Header / Brand ───────────────────────────────────────
                   Row(
                     children: [
-                      Image.asset(
-                        'assets/images/logo_mychoice.png',
-                        width: 36,
-                        height: 36,
-                        errorBuilder: (context, error, stackTrace) {
-                          return const Icon(
-                            Icons.auto_awesome,
-                            color: AppColors.primary88,
-                            size: 32,
-                          );
-                        },
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      const Text(
-                        'MyChoice',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                          letterSpacing: 0,
+                      Transform.translate(
+                        offset: const Offset(-12, 8),
+                        child: Image.asset(
+                          'assets/images/logo-sebelahan.png',
+                          width: 130,
+                          height: 34,
+                          fit: BoxFit.contain,
+                          alignment: Alignment.centerLeft,
+                          filterQuality: FilterQuality.high,
+                          errorBuilder: (context, error, stackTrace) {
+                            return const Icon(
+                              Icons.auto_awesome,
+                              color: AppColors.primary88,
+                              size: 32,
+                            );
+                          },
                         ),
                       ),
                       const Spacer(),
-                      Icon(
-                        Icons.person_outline,
-                        color: AppColors.textTertiary,
-                        size: AppSpacing.iconMd,
+                      Transform.translate(
+                        offset: const Offset(-12, 8),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => Navigator.of(context).pushNamed('/login'),
+                          child: const Icon(
+                            Icons.account_circle_outlined,
+                            color: Color(0xFF60396E),
+                            size: 30,
+                            semanticLabel: 'Sign In',
+                          ),
+                        ),
                       ),
                     ],
                   ),
 
-                  const SizedBox(height: AppSpacing.lg),
+                  const SizedBox(height: AppSpacing.lg + 4),
 
                   // Tagline
                   Text(
-                    'Make Your Next Decision\nwith Confidence.',
+                    'Make Your Next Decision with Confidence.',
                     style: AppTypography.sectionTitle.copyWith(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w800,
-                      height: 1.2,
+                      color: const Color(0xFF60396E),
+                      fontWeight: FontWeight.w500,
+                      fontSize: 19,
+                      height: 1.4,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    'Compare your options based on what matters most to you.',
+                    'Compare options based on your priorities.',
                     style: AppTypography.body.copyWith(
-                      color: AppColors.textSecondary,
+                      color: const Color(0xFF60396E),
+                      fontWeight: FontWeight.w400,
+                      fontSize: 11.5,
+                      height: 1.5,
                     ),
                   ),
-
-                  const SizedBox(height: AppSpacing.xxl),
+                  const SizedBox(height: 20),
 
                   _buildCatalogueSections(),
 
+                  const SizedBox(height: AppSpacing.xxl),
+
+                  // How It Works
+                  _buildHowItWorksSection(),
                   const SizedBox(height: AppSpacing.xxl),
 
                   // ── CTA Card ─────────────────────────────────────────────
@@ -150,7 +175,7 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
           ),
         ),
       ),
-      bottomNavigationBar: _GuestBottomNav(
+      bottomNavigationBar: GuestBottomNavigation(
         selectedIndex: 0,
         onTap: (index) {
           if (index == 1) {
@@ -188,7 +213,9 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
             Text(
               'Explore Categories',
               style: AppTypography.sectionTitle.copyWith(
-                color: AppColors.textPrimary,
+                color: const Color(0xFF581845),
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -196,23 +223,19 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
               const Text('No categories available.')
             else
               _buildCategoryGrid(data.categories),
-            const SizedBox(height: AppSpacing.xxl),
+            const SizedBox(height: 20),
             Text(
               'Popular Choices',
               style: AppTypography.sectionTitle.copyWith(
-                color: AppColors.textPrimary,
-              ),
-            ),
-            Text(
-              'Based on catalogue availability',
-              style: AppTypography.small.copyWith(
-                color: AppColors.textSecondary,
+                color: const Color(0xFF581845),
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
             if (popular.isEmpty) const Text('No choices available.'),
             for (var i = 0; i < popular.length; i++) ...[
-              if (i > 0) const SizedBox(height: AppSpacing.md),
+              if (i > 0) const SizedBox(height: AppSpacing.md + 2),
               _buildPopularChoiceRow(
                 context,
                 iconAsset: _subcategoryIcon(popular[i], data),
@@ -303,62 +326,282 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
     required Color color,
     required VoidCallback onTap,
   }) {
+    const darkPurple = Color(0xFF581845);
+
+    IconData choiceIcon;
+
+    switch (iconAsset) {
+      case 'assets/icons/laptop.png':
+        choiceIcon = Icons.laptop_mac_outlined;
+        break;
+      case 'assets/icons/education.png':
+        choiceIcon = Icons.school_outlined;
+        break;
+      case 'assets/icons/fashion.png':
+        choiceIcon = Icons.checkroom_outlined;
+        break;
+      case 'assets/icons/smartphone.png':
+        choiceIcon = Icons.smartphone_outlined;
+        break;
+      default:
+        choiceIcon = Icons.category_outlined;
+    }
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(AppSpacing.md),
+        height: 52,
+        padding: const EdgeInsets.symmetric(
+          horizontal: 14,
+        ),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.9),
-          borderRadius: BorderRadius.circular(AppSpacing.cardRadiusLarge),
+          color: const Color(0xFFF1F4F5),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(
+            color: Colors.white,
+            width: 2,
+          ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.shadowLight,
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+              color: Colors.black.withValues(alpha: 0.22),
+              blurRadius: 7,
+              offset: const Offset(4, 5),
             ),
           ],
         ),
         child: Row(
           children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Image.asset(
-                iconAsset,
-                width: 20,
-                height: 20,
-                errorBuilder: (context, error, stackTrace) {
-                  return Icon(Icons.category, color: color, size: 20);
-                },
-              ),
+            Icon(
+              choiceIcon,
+              color: darkPurple,
+              size: 28,
             ),
-            const SizedBox(width: AppSpacing.md),
+
+            const SizedBox(width: 10),
+
             Expanded(
               child: Text(
                 label,
                 style: AppTypography.sectionInnerTitle.copyWith(
-                  color: AppColors.textPrimary,
+                  color: darkPurple,
+                  fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
+
             Text(
-              'Explore →',
-              style: AppTypography.smallSemibold.copyWith(color: color),
+              'Explore',
+              style: AppTypography.smallSemibold.copyWith(
+                color: const Color(0xFF60396E),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
             ),
+
+            const SizedBox(width: 6),
+
             const Icon(
-              Icons.arrow_forward_ios,
-              size: 14,
-              color: AppColors.textTertiary,
+              Icons.arrow_forward,
+              color: Color(0xFF60396E),
+              size: 16,
             ),
           ],
         ),
+      ),
+    );
+  }
+  // ── How It Works ─────────────────────────────────────────────
+  Widget _buildHowItWorksSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'How It Works',
+          style: AppTypography.sectionTitle.copyWith(
+            color: const Color(0xFF581845),
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Make better decisions in four simple steps.',
+          style: AppTypography.body.copyWith(
+            color: const Color(0xFF60396E),
+            fontSize: 11.5,
+            fontWeight: FontWeight.w400,
+            height: 1.5,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final steps = <Widget>[
+              _buildDecisionInfoCard(
+                icon: Icons.category_outlined,
+                step: '01',
+                title: 'Choose Category',
+                description:
+                    'Select a category and subcategory for your decision.',
+              ),
+              _buildDecisionInfoCard(
+                icon: Icons.playlist_add_check,
+                step: '02',
+                title: 'Add Your Options',
+                description: 'Choose at least two alternatives to compare.',
+              ),
+              _buildDecisionInfoCard(
+                icon: Icons.tune,
+                step: '03',
+                title: 'Set Your Priorities',
+                description:
+                    'Select criteria and adjust their weights to a total of 100%.',
+              ),
+              _buildDecisionInfoCard(
+                icon: Icons.bar_chart,
+                step: '04',
+                title: 'Get Your Results',
+                description:
+                    'Sign in to view rankings, comparisons, and AI explanations.',
+              ),
+            ];
+
+            // Use a single column on narrow screens or with large text.
+            final singleColumn = constraints.maxWidth < 285 ||
+                MediaQuery.textScalerOf(context).scale(12) > 15;
+            const gap = 10.0;
+            if (singleColumn) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < steps.length; i++) ...[
+                    if (i > 0) const SizedBox(height: AppSpacing.md),
+                    steps[i],
+                  ],
+                ],
+              );
+            }
+
+            // Measure the natural height of the content, then give all four
+            // cards equal space without a fixed height or clipped text.
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var column = 0; column < 2; column++) ...[
+                    if (column > 0) const SizedBox(width: gap),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: steps[column]),
+                          const SizedBox(height: AppSpacing.md),
+                          Expanded(child: steps[column + 2]),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  // Informational card with the former Discover section's visual style.
+  Widget _buildDecisionInfoCard({
+    required IconData icon,
+    required String step,
+    required String title,
+    required String description,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F4F5),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 7,
+            offset: const Offset(4, 5),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: AppColors.primary88.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(
+                  icon,
+                  color: AppColors.primary88,
+                  size: 25,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: ExcludeSemantics(
+                  child: SizedBox(
+                    height: 48,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        step,
+                        maxLines: 1,
+                        style: AppTypography.sectionTitle.copyWith(
+                          color: const Color(0xFFDDD6EB),
+                          fontSize: 30,
+                          fontWeight: FontWeight.w600,
+                          height: 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            softWrap: true,
+            style: AppTypography.sectionInnerTitle.copyWith(
+              color: const Color(0xFF581845),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            description,
+            softWrap: true,
+            style: AppTypography.body.copyWith(
+              color: const Color(0xFF60396E),
+              fontSize: 11,
+              fontWeight: FontWeight.w400,
+              height: 1.4,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -366,58 +609,82 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
   Widget _buildCTACard(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [AppColors.primaryDark, AppColors.primary88],
+          colors: [
+            Color(0xFFEDE9FA),
+            Color(0xFFC5C0F2),
+          ],
         ),
-        borderRadius: BorderRadius.circular(AppSpacing.cardRadiusLarge),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.7),
+          width: 2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.shadow,
-            blurRadius: 16,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 7,
+            offset: const Offset(4, 5),
           ),
         ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
             'Ready to Make a Better Choice?',
+            textAlign: TextAlign.center,
             style: AppTypography.sectionTitle.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
+              color: const Color(0xFF581845),
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
+
+          const SizedBox(height: 6),
+
           Text(
             'Start your decision journey with MyChoice.',
+            textAlign: TextAlign.center,
             style: AppTypography.body.copyWith(
-              color: Colors.white.withValues(alpha: 0.9),
+              color: const Color(0xFF60396E),
+              fontSize: 12,
+              fontWeight: FontWeight.w400,
             ),
           ),
-          const SizedBox(height: AppSpacing.lg),
+
+          const SizedBox(height: 20),
+
           SizedBox(
             width: double.infinity,
-            height: 56,
+            height: 50,
             child: ElevatedButton(
               onPressed: () {
-                Navigator.of(context).pushNamed('/guest-create-decision');
+                Navigator.of(context).pushNamed(
+                  '/guest-create-decision',
+                );
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white,
-                foregroundColor: AppColors.primaryDark,
+                foregroundColor: const Color(0xFF581845),
+                elevation: 0,
+                padding: EdgeInsets.zero,
+                alignment: Alignment.center,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppSpacing.buttonRadius),
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
               child: Text(
                 'Create a Decision',
                 style: AppTypography.buttonLarge.copyWith(
-                  color: AppColors.primaryDark,
+                  color: const Color(0xFF581845),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
                 ),
               ),
             ),
@@ -443,144 +710,54 @@ class _CategoryPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      height: 108,
+      padding: const EdgeInsets.symmetric(
+        horizontal: 6,
+        vertical: 12,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(AppSpacing.cardRadiusLarge),
+        color: const Color(0xFFF1F4F5),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: Colors.white,
+          width: 2,
+        ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.shadowLight,
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 7,
+            offset: const Offset(4, 5),
           ),
         ],
       ),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Image.asset(
-              iconAsset,
-              width: 32,
-              height: 32,
-              errorBuilder: (context, error, stackTrace) {
-                return Icon(Icons.category, color: color, size: 32);
-              },
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
           Text(
             title,
             style: AppTypography.smallSemibold.copyWith(
-              color: AppColors.textPrimary,
-              fontWeight: FontWeight.w700,
+              color: const Color(0xFF581845),
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
             ),
             textAlign: TextAlign.center,
           ),
-        ],
-      ),
-    );
-  }
-}
 
-/// Guest Bottom Navigation — Home, Explore, Sign In
-class _GuestBottomNav extends StatelessWidget {
-  final int selectedIndex;
-  final ValueChanged<int> onTap;
+          const SizedBox(height: 8),
 
-  const _GuestBottomNav({required this.selectedIndex, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadow,
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _GuestNavItem(
-                icon: Icons.home,
-                label: 'Home',
-                isSelected: selectedIndex == 0,
-                onTap: () => onTap(0),
-              ),
-              _GuestNavItem(
-                icon: Icons.explore,
-                label: 'Explore',
-                isSelected: selectedIndex == 1,
-                onTap: () => onTap(1),
-              ),
-              _GuestNavItem(
-                icon: Icons.login,
-                label: 'Sign In',
-                isSelected: selectedIndex == 2,
-                onTap: () => onTap(2),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GuestNavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _GuestNavItem({
-    required this.icon,
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            decoration: BoxDecoration(
-              color: AppColors.primary88.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              color: isSelected ? AppColors.primary88 : AppColors.textTertiary,
-              size: AppSpacing.iconMd,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: AppTypography.extraSmallSemibold.copyWith(
-              color: isSelected ? AppColors.primary88 : AppColors.textTertiary,
+          Expanded(
+            child: Image.asset(
+              iconAsset,
+              width: 76,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.high,
+              errorBuilder: (context, error, stackTrace) {
+                return Icon(
+                  Icons.category,
+                  color: color,
+                  size: 48,
+                );
+              },
             ),
           ),
         ],
