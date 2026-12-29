@@ -92,8 +92,23 @@ class SupabaseKatalogRepository implements KatalogRepository {
       if (subKategori != null && subKategori.isNotEmpty) {
         query = query.eq('subcategories.nama_sub_kategori', subKategori);
       }
-      final response = await query.order('nama_pilihan');
-      return _mapRows(response as List<dynamic>);
+      // Fetch all matching rows in batches below the Data API row limit.
+      const pageSize = 500;
+      final items = <KatalogItem>[];
+      var offset = 0;
+
+      while (true) {
+        final response = await query
+            .order('nama_pilihan', ascending: true)
+            .order('id_pilihan_katalog', ascending: true)
+            .range(offset, offset + pageSize - 1);
+
+        if (response.isEmpty) break;
+        items.addAll(_mapRows(response));
+        offset += response.length;
+        if (response.length < pageSize) break;
+      }
+      return items;
     } on PostgrestException catch (e) {
       throw Exception('Gagal memuat katalog: ${e.message}');
     } catch (e) {

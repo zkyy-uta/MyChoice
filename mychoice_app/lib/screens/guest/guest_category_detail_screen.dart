@@ -53,7 +53,8 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
   final Map<String, Set<String>> _fashionFilters = {};
   bool get _isFashion => widget.categoryName.trim().toLowerCase() == 'fashion';
   bool get _isEducation => widget.categoryName.trim().toLowerCase() == 'education';
-  bool get _supportsFilters => _isFashion || _isEducation;
+  bool get _isTechnology => widget.categoryName.trim().toLowerCase() == 'technology';
+  bool get _supportsFilters => _isFashion || _isEducation || _isTechnology;
   final Set<String> _selectedIds = {};
   bool _loadingCategories = true;
   bool _loadingItems = false;
@@ -242,6 +243,12 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
       'battery_capacity_mah': 'Battery Capacity', 'refresh_rate_hz': 'Refresh Rate',
       'weight_kg': 'Weight (kg)', 'weight_g': 'Weight (g)',
       'vram_gb': 'VRAM', 'screen_size_inches': 'Screen Size',
+      'colors': 'Color', 'sizes': 'Size', 'fill': 'Fill Material',
+      'native_currency': 'Original Currency', 'native_price': 'Original Price',
+      'tuition': 'Tuition Fee',
+      'exam_fee': 'Exam Fee', 'boost_clock': 'Boost Clock',
+      'warna': 'Color', 'ukuran': 'Size', 'bahan': 'Material',
+      'durasi': 'Duration', 'berat': 'Weight',
     };
     if (aliases.containsKey(normalized)) return aliases[normalized]!;
     final spaced = key.replaceAllMapped(RegExp(r'([a-z])([A-Z])'),
@@ -287,12 +294,217 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     return '${currency.isEmpty ? '' : '$currency '}${_numberText(price)}';
   }
 
+  // Education display only: never feed these labels into numeric parsing.
+  String _educationDisplayText(String key, String original) {
+    final text = original.trim();
+    final lower = text.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    if (const {'', 'null', 'n/a', 'unknown', '-'}.contains(lower)) {
+      return 'Not available';
+    }
+    if (key == 'format') {
+      const labels = {
+        'online': 'Online',
+        'online self-paced': 'Self-paced online',
+        'online – self-paced': 'Self-paced online',
+        'online live / online class': 'Live online class',
+        'online/program sesuai level': 'Online / Level-based program',
+        'paket tanpa tutorial tatap muka': 'Package without face-to-face tutorials',
+      };
+      return labels[lower] ?? text;
+    }
+    if (key == 'accreditation' && lower == 'terakreditasi') return 'Accredited';
+    if (key == 'certificate') {
+      if (lower == 'verifiedcert, specialization') {
+        return 'Verified certificate, specialization';
+      }
+      if (lower == 'verifiedcert') return 'Verified certificate';
+      if (lower == 'sertifikat') return 'Certificate';
+      if (const {'yes', 'true', 'available'}.contains(lower)) {
+        return 'Certificate available';
+      }
+      if (_certificateAvailability(text) == 'Not available') {
+        return 'No certificate';
+      }
+    }
+    if (key == 'field') {
+      const labels = {'sosial': 'Social Sciences', 'pendidikan': 'Education',
+        'pertanian': 'Agriculture', 'kesehatan': 'Health',
+        'ekonomi': 'Economics', 'teknik': 'Engineering'};
+      return labels[lower] ?? text;
+    }
+    if (key == 'cluster' && lower == 'non stem') return 'Non-STEM';
+    if (key == 'location') return _educationLocationText(text);
+    if (const {'curriculum', 'materials', 'learning_materials'}.contains(key) &&
+        lower == 'materi dan silabus mengikuti halaman program') {
+      return 'Materials and syllabus follow the program page.';
+    }
+    if (const {'curriculum', 'materials', 'learning_materials'}.contains(key)) {
+      return _educationDescriptionText(text);
+    }
+    if (key == 'language') return _educationFilterLabels(key, text).join(' + ');
+    if (!const {'duration', 'study_duration', 'exam_duration', 'validity',
+        'exam_time', 'duration_hours', 'duration_minutes', 'workload'}.contains(key)) {
+      return text;
+    }
+    final qualified = RegExp(
+      r'^(\d+(?:[.,]\d+)?\s*(?:hours?|hrs?|h|jam|heures?|horas?)(?:\s*\d+\s*(?:minutes?|mins?|m|menit))?)\s*,?\s*(less than one week)$',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (qualified != null) {
+      final duration = _educationDisplayText(key, qualified[1]!);
+      return '$duration — Less than one week';
+    }
+    final hours = RegExp(
+      r'^(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?|h|jam|heures?|horas?)(?:\s*(\d+)\s*(?:minutes?|mins?|m|menit))?$',
+    ).firstMatch(lower);
+    final minutes = RegExp(r'^(\d+)\s*(?:minutes?|mins?|m|menit)$').firstMatch(lower);
+    double? total;
+    if (hours != null) {
+      total = double.parse(hours[1]!.replaceAll(',', '.')) * 60 +
+          double.parse(hours[2] ?? '0');
+    } else if (minutes != null) {
+      total = double.parse(minutes[1]!);
+    }
+    if (total != null && total.isFinite && total <= 100000000 &&
+        (total - total.round()).abs() < 0.0000001) {
+      final whole = total.round();
+      final h = whole ~/ 60;
+      final m = whole % 60;
+      return [if (h > 0) '$h ${h == 1 ? 'hr' : 'hrs'}',
+        if (m > 0 || h == 0) '$m min'].join(' ');
+    }
+    final calendar = RegExp(
+      r'^(\d+(?:[.,]\d+)?)\s*(weeks?|minggu|months?|bulan|years?|tahun|semesters?|semester|days?|hari)$',
+    ).firstMatch(lower);
+    if (calendar != null) {
+      const units = {'week': 'week', 'weeks': 'week', 'minggu': 'week',
+        'month': 'month', 'months': 'month', 'bulan': 'month',
+        'year': 'year', 'years': 'year', 'tahun': 'year',
+        'semester': 'semester', 'semesters': 'semester',
+        'day': 'day', 'days': 'day', 'hari': 'day'};
+      final n = double.tryParse(calendar[1]!.replaceAll(',', '.'));
+      final unit = units[calendar[2]!]!;
+      if (n != null && n.isFinite) return '${_numberText(n)} $unit${n == 1 ? '' : 's'}';
+    }
+    // Keep ranges, workload qualifiers and unfamiliar descriptions intact.
+    return text;
+  }
+
+  // Normalize structured fragments only; retain unknown free text verbatim.
+  String _educationDescriptionText(String text) {
+    const phrases = {
+      'mentor': 'Mentor',
+      'sertifikat': 'Certificate',
+      'proyek perusahaan': 'Company projects',
+      'akses hiring partners': 'Access to hiring partners',
+      'cv dan linkedin optimization': 'CV and LinkedIn optimization',
+    };
+    final fragments = text.split(';');
+    final normalized = fragments.map((fragment) {
+      final part = fragment.trim();
+      final labeled = RegExp(r'^(workload|sertifikat|certificate|level)\s*:\s*(.+)$',
+          caseSensitive: false).firstMatch(part);
+      if (labeled != null) {
+        final label = labeled[1]!.toLowerCase();
+        final key = label == 'sertifikat' ? 'certificate' : label;
+        final value = _educationDisplayText(key, labeled[2]!);
+        return '${_labelForEducationFragment(key)}: $value';
+      }
+      final count = RegExp(r'^(\d+\+?)\s*(modul|video|kuis|proyek portofolio|jam live)$',
+          caseSensitive: false).firstMatch(part);
+      if (count != null) {
+        final n = count[1]!;
+        final singular = n == '1';
+        const units = {'modul': 'module', 'video': 'video', 'kuis': 'quiz',
+          'proyek portofolio': 'portfolio project', 'jam live': 'live hour'};
+        final unit = units[count[2]!.toLowerCase()]!;
+        return '$n $unit${singular ? '' : unit == 'quiz' ? 'zes' : 's'}';
+      }
+      final internship = RegExp(r'^virtual internship\s+(\d+)\s+minggu$',
+          caseSensitive: false).firstMatch(part);
+      if (internship != null) {
+        final n = internship[1]!;
+        return 'Virtual internship ($n ${n == '1' ? 'week' : 'weeks'})';
+      }
+      return phrases[part.toLowerCase()] ?? part;
+    }).toList();
+    if (List.generate(fragments.length, (i) => fragments[i].trim() == normalized[i]).every((same) => same)) {
+      return text;
+    }
+    return normalized.join('; ');
+  }
+
+  String _labelForEducationFragment(String key) {
+    return '${key[0].toUpperCase()}${key.substring(1)}';
+  }
+
+  String _educationLocationText(String text) {
+    const provinces = {
+      'jawa barat': 'West Java', 'jawa tengah': 'Central Java',
+      'jawa timur': 'East Java', 'd.k.i. jakarta': 'DKI Jakarta',
+      'd.i. yogyakarta': 'DI Yogyakarta', 'aceh': 'Aceh',
+      'sulawesi selatan': 'South Sulawesi', 'sulawesi tenggara': 'Southeast Sulawesi',
+      'sulawesi utara': 'North Sulawesi', 'sumatera barat': 'West Sumatra',
+      'sumatera utara': 'North Sumatra', 'kalimantan selatan': 'South Kalimantan',
+      'kalimantan timur': 'East Kalimantan', 'kalimantan utara': 'North Kalimantan',
+      'kalimantan tengah': 'Central Kalimantan', 'nusa tenggara timur': 'East Nusa Tenggara',
+      'nusa tenggara barat': 'West Nusa Tenggara', 'kepulauan riau': 'Riau Islands',
+      'kepulauan bangka belitung': 'Bangka Belitung Islands', 'papua barat': 'West Papua',
+      'maluku utara': 'North Maluku',
+    };
+    const cities = {'jakarta pusat': 'Central Jakarta', 'jakarta timur': 'East Jakarta',
+      'jakarta selatan': 'South Jakarta', 'jakarta barat': 'West Jakarta',
+      'jakarta utara': 'North Jakarta'};
+    final parts = text.split(',');
+    if (parts.length != 2) return text;
+    var city = parts[0].trim();
+    var province = parts[1].trim().replaceFirst(RegExp(r'^Prov\.\s*', caseSensitive: false), '');
+    if (city.toLowerCase().startsWith('kab. ')) {
+      city = '${city.substring(5).trim()} Regency';
+    } else if (city.toLowerCase().startsWith('kota ')) {
+      final name = city.substring(5).trim();
+      city = cities[name.toLowerCase()] ?? '$name City';
+    }
+    province = provinces[province.toLowerCase()] ?? province;
+    return '$city, $province';
+  }
+
   String _attributeText(String key, dynamic value) {
+    if (_isFashion && value is String) {
+      final attribute = _fashionAttributeKey(key);
+      if (attribute == 'color') {
+        return value.split(';').map((part) {
+          final text = part.trim();
+          const colors = {'hitam': 'Black', 'putih': 'White', 'merah': 'Red',
+            'biru': 'Blue', 'hijau': 'Green', 'kuning': 'Yellow',
+            'cokelat': 'Brown', 'coklat': 'Brown', 'abu-abu': 'Gray',
+            'ungu': 'Purple', 'merah muda': 'Pink'};
+          final translated = colors[text.toLowerCase()];
+          if (translated != null) return translated;
+          if (RegExp(r'^[A-Z]+(?: [A-Z]+)*$').hasMatch(text)) {
+            return text.toLowerCase().split(' ').map((word) =>
+                '${word[0].toUpperCase()}${word.substring(1)}').join(' ');
+          }
+          return text;
+        }).join('; ');
+      }
+      if (attribute == 'size') {
+        return value.split(';').map((v) => _fashionFilterLabel(attribute, v)).join('; ');
+      }
+      return _fashionFilterLabel(attribute, value);
+    }
+    if (_isEducation && value is String) {
+      return _educationDisplayText(_normalized(key), value);
+    }
     if (value is num) {
       final unit = _unitHint(key);
       return '${_numberText(value)}${unit.isEmpty ? '' : ' $unit'}';
     }
-    if (value is List) return value.map((v) => v.toString()).join(', ');
+    if (value is List) {
+      return value.map((v) => _isFashion && v is String
+          ? _fashionFilterLabel(_fashionAttributeKey(key), v)
+          : v.toString()).join(', ');
+    }
     if (value is bool) return value ? 'Yes' : 'No';
     return value.toString();
   }
@@ -329,7 +541,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
   }
 
   _Criterion? _criterionFor(String key) {
-    for (final c in _officialCriteria) {
+    for (final c in _guestCriteriaCandidates) {
       if (c.key == key) return c;
     }
     return null;
@@ -340,7 +552,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     const aliases = {
       'rp': 'idr', 'rp.': 'idr', 'h': 'hrs', 'hr': 'hrs',
       'hour': 'hrs', 'hours': 'hrs', 'jam': 'hrs',
-      'inch': 'in', 'inches': 'in', '"': 'in',
+      'inch': 'in', 'inches': 'in', 'inci': 'in', '"': 'in', '″': 'in',
       'gram': 'g', 'grams': 'g', 'kilogram': 'kg',
       'litre': 'l', 'liter': 'l', 'liters': 'l', 'litres': 'l',
       'point': 'pts', 'points': 'pts', 'core': 'cores',
@@ -464,14 +676,26 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     }
 
     // Read the explicit leading screen size, not resolution or refresh rate.
-    if (key == 'display' && target == 'in') {
+    if (_isTechnology && (key == 'display' || key == 'size') &&
+        (target == 'in' || target.isEmpty)) {
       final display = RegExp(
-        r'^(\d+(?:\.\d+)?)\s*(?:["″]|inches\b|inch\b|in\b)(?:\s+.*)?$',
+        r'^(\d+(?:\.\d+)?)\s*(?:["″]|inches\b|inch\b|inci\b|in\b)(?:\s+.*)?$',
         caseSensitive: false,
       ).firstMatch(text);
       if (display != null) {
         final value = double.tryParse(display[1]!);
         return value == null ? null : _convert(value, 'in', target);
+      }
+    }
+
+    // Explicit advertised maximum boost clock, not a measured runtime clock.
+    if (_isTechnology && key == 'boost_clock' &&
+        (target == 'mhz' || target == 'ghz')) {
+      final clock = RegExp(r'^up\s+to\s+(\d+(?:\.\d+)?)\s*(MHz|GHz)$',
+          caseSensitive: false).firstMatch(text);
+      if (clock != null) {
+        final value = double.tryParse(clock[1]!);
+        return value == null ? null : _convert(value, clock[2]!, target);
       }
     }
 
@@ -542,17 +766,41 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
       final m = RegExp(r'^(\d+(?:\.\d+)?)\s+years?$').firstMatch(text);
       if (m != null) return _NumericValue(double.parse(m[1]!), 'years');
     }
-    if (key == 'duration' && sub == 'bootcamp' && target == 'weeks') {
-      final m = RegExp(r'^(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s+weeks?$',
-          caseSensitive: false).firstMatch(valueFor(key));
-      if (m != null) {
-        final low = double.parse(m[1]!);
-        final high = double.tryParse(m[2] ?? '') ?? low;
-        if (high >= low) return _NumericValue(low, 'weeks');
+    if (key == 'duration' && sub == 'course' && target == 'hrs') {
+      // Explicit total learning time only, not weekly workload or calendar span.
+      final text = valueFor(key).toLowerCase();
+      final hours = RegExp(
+        r'^(\d+(?:[.,]\d+)?)\s*(?:hours?|hrs?|h|jam|heures?|horas?)(?:\s*(\d+)\s*(?:minutes?|mins?|m|menit))?$',
+      ).firstMatch(text);
+      if (hours != null) {
+        final h = double.tryParse(hours[1]!.replaceAll(',', '.'));
+        final m = double.tryParse(hours[2] ?? '0');
+        if (h != null && m != null && m < 60) {
+          return _NumericValue(h + m / 60, 'hrs');
+        }
+      }
+      final minutes = RegExp(r'^(\d+)\s*(?:minutes?|mins?|m|menit)$').firstMatch(text);
+      if (minutes != null) {
+        return _NumericValue(double.parse(minutes[1]!) / 60, 'hrs');
       }
     }
-    // Course duration, exam time, mixed tuition/subscriptions and ranking
-    // are deliberately not comparable in the current catalogue.
+    if (key == 'duration' && sub == 'bootcamp' && target == 'weeks') {
+      final m = RegExp(
+        r'^(\d+(?:[.,]\d+)?)(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?\s*(weeks?|minggu|months?|bulan)$',
+        caseSensitive: false,
+      ).firstMatch(valueFor(key));
+      if (m != null) {
+        final low = double.tryParse(m[1]!.replaceAll(',', '.'));
+        final high = m[2] == null ? low : double.tryParse(m[2]!.replaceAll(',', '.'));
+        if (low != null && high != null && high >= low) {
+          final months = const {'month', 'months', 'bulan'}.contains(m[3]!.toLowerCase());
+          // Approximate calendar conversion: average Gregorian month.
+          return _NumericValue(low * (months ? 365.2425 / 12 / 7 : 1), 'weeks');
+        }
+      }
+    }
+    // Exam time is not study duration. Tuition without billing basis and
+    // mixed subscriptions remain non-comparable.
     return null;
   }
 
@@ -585,7 +833,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     if (const {'no', 'false', 'not available', 'no certificate'}.contains(text)) {
       return 'Not available';
     }
-    if (const {'yes', 'true', 'available', 'micromasters credential'}.contains(text) ||
+    if (const {'yes', 'true', 'available', 'micromasters credential', 'verifiedcert', 'verifiedcert, specialization'}.contains(text) ||
         RegExp(r'^yes\s*(?:\(|\+)').hasMatch(text)) {
       return 'Available';
     }
@@ -640,22 +888,67 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
   // Presentation-only normalization. Never rewrite catalogue attributes.
   String _fashionFilterLabel(String key, String value) {
     final clean = value.trim();
-    if (!_isDress) return clean;
+    if (!_isFashion) return clean;
     final normalized = clean.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     if (key == 'material') {
       const labels = {
-        '100% cotton': '100% Cotton',
         'jersey': 'Jersey',
         'linen blend dengan katun dan rayon': 'Linen Blend (Cotton & Rayon)',
         'linen blend (cotton & rayon)': 'Linen Blend (Cotton & Rayon)',
-        'viscose blend': 'Viscose Blend',
-        'woven fabric': 'Woven Fabric',
+        'viscose blend': 'Viscose Blend', 'woven fabric': 'Woven Fabric',
+        'katun': 'Cotton', 'cotton': 'Cotton', 'poliester': 'Polyester',
+        'polyester': 'Polyester', 'elastan': 'Elastane', 'elastana': 'Elastane',
+        'elastane': 'Elastane', 'spandex': 'Spandex', 'viskosa': 'Viscose',
+        'viscose': 'Viscose', 'poliamida': 'Polyamide', 'polyamide': 'Polyamide',
+        'wol': 'Wool', 'wool': 'Wool', 'kulit sapi': 'Cow Leather',
+        'cow leather': 'Cow Leather', 'akrilik': 'Acrylic', 'acrylic': 'Acrylic',
+        'kuningan': 'Brass', 'brass': 'Brass', 'kaca': 'Glass', 'glass': 'Glass',
+        'baja': 'Steel', 'steel': 'Steel', 'seng': 'Zinc', 'zinc': 'Zinc',
+        'linen': 'Linen', 'rayon': 'Rayon', 'nylon': 'Nylon', 'silk': 'Silk',
+        'stainlesssteel': 'Stainless Steel', 'stainless steel': 'Stainless Steel',
+        'poliuretan': 'Polyurethane', 'polyurethane': 'Polyurethane',
+        'polietilena': 'Polyethylene', 'polyethylene': 'Polyethylene',
+        'triasetat': 'Triacetate', 'triacetate': 'Triacetate',
+        'polimetilmetakrilat': 'Polymethyl Methacrylate',
+        'polymethyl methacrylate': 'Polymethyl Methacrylate',
+        'acetate': 'Acetate', 'cupro': 'Cupro',
       };
-      return labels[normalized] ?? clean;
+      if (labels.containsKey(normalized)) return labels[normalized]!;
+      // Only rewrite complete, recognized percentage components. Preserve
+      // section boundaries and leave qualified or unfamiliar compositions intact.
+      final groups = <String>[];
+      for (final group in clean.split(';')) {
+        final components = <String>[];
+        for (final part in group.split(RegExp(r',\s+(?=[A-Za-z0-9])'))) {
+          final token = part.trim();
+          final leading = RegExp(r'^(\d+(?:[.,]\d+)?)\s*%\s+(.+)$').firstMatch(token);
+          final trailing = RegExp(r'^(.+?)\s+(\d+(?:[.,]\d+)?)\s*%$').firstMatch(token);
+          final number = leading?[1] ?? trailing?[2];
+          final name = leading?[2] ?? trailing?[1];
+          if (number == null || name == null) return clean;
+          final material = labels[name.toLowerCase().trim()];
+          final amount = double.tryParse(number.replaceAll(',', '.'));
+          if (material == null || amount == null || amount < 0 || amount > 100) {
+            return clean;
+          }
+          components.add('${_numberText(amount)}% $material');
+        }
+        groups.add(components.join(', '));
+      }
+      return groups.join('; ');
     }
     if (key == 'size') {
       const sizes = {'xs', 's', 'm', 'l', 'xl', 'xxl', '3xl', '4xl', '5xl', 'xxs'};
+      if (normalized == '2xl') return 'XXL';
       if (sizes.contains(normalized)) return normalized.toUpperCase();
+      if (normalized == 'one size') return 'One Size';
+    }
+    if (key == 'fit') {
+      const fits = {'regular fit': 'Regular Fit', 'slim fit': 'Slim Fit',
+        'loose fit': 'Loose Fit', 'relaxed fit': 'Relaxed Fit',
+        'oversized fit': 'Oversized Fit', 'body fit': 'Body Fit',
+        'boxy fit': 'Boxy Fit', 'fitted': 'Fitted', 'very fitted': 'Very Fitted'};
+      return fits[normalized] ?? clean;
     }
     return clean;
   }
@@ -664,6 +957,63 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     const sizes = ['xxs', 'xs', 's', 'm', 'l', 'xl', 'xxl', '3xl', '4xl', '5xl'];
     final index = sizes.indexOf(value.toLowerCase());
     return index < 0 ? sizes.length : index;
+  }
+
+  // Filter labels are deliberately separate from full product descriptions.
+  List<String> _fashionPreferenceLabels(String key, String text) {
+    final clean = text.trim();
+    final lower = clean.toLowerCase();
+    if (const {'', '-', 'null', 'n/a', 'na', 'unknown', 'not available', '[]', '{}'}.contains(lower)) return [];
+    final sub = _subcategory?.trim().toLowerCase();
+    if (key == 'color') {
+      const colors = {'black':'Black','white':'White','grey':'Gray','gray':'Gray',
+        'brown':'Brown','blue':'Blue','navy':'Navy','green':'Green','red':'Red',
+        'pink':'Pink','purple':'Purple','yellow':'Yellow','orange':'Orange',
+        'beige':'Beige','cream':'Cream','burgundy':'Burgundy','taupe':'Taupe',
+        'khaki':'Khaki','silver':'Silver','gold':'Gold','multicolor':'Multicolor',
+        'hitam':'Black','putih':'White','merah':'Red','biru':'Blue','hijau':'Green',
+        'cokelat':'Brown','abu-abu':'Gray','kuning':'Yellow'};
+      return colors.entries.where((e) => RegExp('\\b${e.key}\\b').hasMatch(lower))
+          .map((e) => e.value).toSet().toList();
+    }
+    if (key == 'type') {
+      if (const {'accessory','accessories','bag','bags','jewelry','outerwear','upperwear','lowerwear','fashion','dress'}.contains(lower)) return [];
+      return [lower.split(RegExp(r'\s+')).map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}').join(' ')];
+    }
+    if (key == 'size') {
+      final labels = <String>[];
+      for (final part in clean.split(RegExp(r';|,(?!\d)'))) {
+        final v = _fashionFilterLabel(key, part);
+        if (sub == 'shoes') {
+          // Never infer the sizing system or expand ambiguous ranges.
+          if (RegExp(r'^(EU|US|UK)\s+\d+(?:\.\d+)?$', caseSensitive: false).hasMatch(v)) labels.add(v.toUpperCase());
+        } else if (RegExp(r'^(XXS|XS|S|M|L|XL|XXL|3XL|4XL|5XL|One Size)$').hasMatch(v)) {
+          labels.add(v);
+        } else if (RegExp(r'^(XXS|XS|S|M|L|XL|XXL|3XL|4XL|5XL)\s*[/–-]\s*(XXS|XS|S|M|L|XL|XXL|3XL|4XL|5XL)$', caseSensitive: false).hasMatch(v)) {
+          // Keep combined sizes as supplied, not individual size matches.
+          labels.add(v.toUpperCase().replaceAll('–', '-'));
+        }
+      }
+      return labels.toSet().toList();
+    }
+    if (key == 'fit') {
+      const fits = {'body fit':'Body Fit','boxy fit':'Boxy Fit','fitted':'Fitted',
+        'very fitted':'Very Fitted','loose fit':'Loose Fit','regular fit':'Regular Fit',
+        'relaxed fit':'Relaxed Fit','slim fit':'Slim Fit','oversized':'Oversized Fit',
+        'oversized fit':'Oversized Fit','relaxed boyfriend fit':'Relaxed Boyfriend Fit'};
+      return lower.split(';').map((v) => fits[v.trim()]).whereType<String>().toSet().toList();
+    }
+    if (key == 'material') {
+      // Conservative first release: only unqualified, single-material labels
+      // or explicit 100% single-material compositions. No lining inference.
+      final v = _fashionFilterLabel(key, clean);
+      final match = RegExp(r'^100% (.+)$').firstMatch(v);
+      final name = match?[1] ?? v;
+      const known = {'Cotton','Polyester','Linen','Wool','Rayon','Nylon','Silk',
+        'Viscose','Acrylic','Leather','Cow Leather','Stainless Steel','Steel','Brass','Glass','Zinc'};
+      return known.contains(name) ? [name] : [];
+    }
+    return [_fashionFilterLabel(key, clean)];
   }
 
   List<String> _filterValues(KatalogItem item, String key) {
@@ -675,6 +1025,10 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
       for (final part in parts) {
         if (part is! String && part is! num && part is! bool) continue;
         final text = part is bool ? (part ? 'Yes' : 'No') : part.toString();
+        if (_isFashion) {
+          values.addAll(_fashionPreferenceLabels(key, text));
+          continue;
+        }
         if (_isEducation && key == 'certificate') {
           final availability = _certificateAvailability(text);
           if (availability != null && !values.contains(availability)) {
@@ -695,10 +1049,13 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
         // Split explicit semicolon lists, not compound material descriptions.
         for (final value in (key == 'color' || key == 'size' ||
             (_isEducation && (key == 'tracks' || key == 'notable_programs')))
-            ? text.split(RegExp(r'[;,]')) : [text]) {
+            ? text.split(_isFashion && key == 'size'
+                ? RegExp(r';|,(?!\d)') : RegExp(r'[;,]')) : [text]) {
           final clean = value.trim();
           if (clean.isNotEmpty && !const {'null', 'n/a', 'unknown', '-'}.contains(clean.toLowerCase())) {
-            values.add(_fashionFilterLabel(key, clean));
+            values.add(_isEducation && const {'format', 'location'}.contains(key)
+                ? _educationDisplayText(key, clean)
+                : _fashionFilterLabel(key, clean));
           }
         }
       }
@@ -717,31 +1074,72 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
   }
 
   bool _isFilter(String key) => _fashionFilterKey(key) ||
+      (_isTechnology && const {'socket', 'panel', 'resolution'}.contains(key)) ||
       (_isEducation && const {'level', 'language', 'tracks',
         'format', 'location', 'type', 'notable_programs'}.contains(key));
 
   // Guest-only presentation policy. Official criteria and product details
   // remain unchanged; unlisted future subcategories retain existing behavior.
+  static const double _fashionMinimumCoverage = 0.70;
   static const Map<String, Set<String>> _fashionGuestCriteria = {
-    'dress': {_priceKey, 'material', 'size', 'fit'},
-    'shoes': {_priceKey, 'type', 'material', 'size'},
-    'accessories': {_priceKey, 'material', 'color', 'style'},
-    'bags': {_priceKey, 'material', 'capacity', 'weight'},
-    'jewelry': {_priceKey, 'type', 'material'},
-    'outerwear': {_priceKey, 'material', 'fill', 'water_resistance'},
-    'upperwear': {_priceKey, 'material', 'size', 'fit'},
-    'lowerwear': {_priceKey, 'material', 'size', 'fit'},
+    'dress': {_priceKey, 'size', 'color', 'material', 'fit'},
+    'shoes': {_priceKey, 'type', 'color', 'size', 'material'},
+    'accessories': {_priceKey, 'type', 'color', 'material'},
+    'bags': {_priceKey, 'type', 'color', 'material', 'capacity', 'weight'},
+    'jewelry': {_priceKey, 'type', 'color', 'size', 'material'},
+    'outerwear': {_priceKey, 'type', 'size', 'color', 'material', 'water_resistance'},
+    'upperwear': {_priceKey, 'type', 'size', 'color', 'material', 'fit'},
+    'lowerwear': {_priceKey, 'type', 'size', 'color', 'material', 'fit'},
   };
+
+  // Local Guest filters only: never register these as decision criteria.
+  List<_Criterion> get _guestCriteriaCandidates {
+    if (!_isFashion) return _officialCriteria;
+    final result = <_Criterion>[..._officialCriteria];
+    for (final c in const [
+      _Criterion('color', 'Color', false, ''),
+      _Criterion('type', 'Type', false, ''),
+      _Criterion('size', 'Size', false, ''),
+    ]) {
+      if (!result.any((existing) => existing.key == c.key)) result.add(c);
+    }
+    return result;
+  }
+
+  bool _fashionEligible(_Criterion c) {
+    if (_items.isEmpty) return false;
+    if (_isFilter(c.key)) {
+      final signatures = <String>{};
+      final choices = <String>{};
+      var covered = 0;
+      for (final item in _items) {
+        final labels = _filterValues(item, c.key).map((v) => v.toLowerCase()).toSet();
+        if (labels.isEmpty) continue;
+        covered++;
+        choices.addAll(labels);
+        final ordered = labels.toList()..sort();
+        signatures.add(ordered.join('|'));
+      }
+      return covered / _items.length >= _fashionMinimumCoverage &&
+          choices.length >= 2 && signatures.length >= 2;
+    }
+    final values = _items.map((item) => _numeric(item, c.key))
+        .whereType<_NumericValue>().where((v) => v.value.isFinite).toList();
+    return values.length / _items.length >= _fashionMinimumCoverage &&
+        values.map((v) => v.unit).toSet().length == 1 &&
+        values.map((v) => v.value).toSet().length >= 2;
+  }
 
   List<_Criterion> get _criteria {
     final allowed = _isFashion
         ? _fashionGuestCriteria[_subcategory?.trim().toLowerCase()]
         : null;
-    final visible = _officialCriteria.where((c) {
+    final visible = _guestCriteriaCandidates.where((c) {
       if (allowed != null && !allowed.contains(c.key)) return false;
+      if (_isFashion) return _fashionEligible(c);
       if (_isFilter(c.key)) {
         final choices = _filterChoices(c.key);
-        if (_isFashion && allowed != null) return choices.length >= 2;
+        if (_isTechnology) return choices.length >= 2;
         if (!_isEducation) return choices.isNotEmpty;
         if (choices.isEmpty) return false;
         final signatures = _items.map((item) {
@@ -759,8 +1157,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
   }
 
   List<KatalogItem> get _visibleItems {
-    final items = List<KatalogItem>.of(_items);
-    if (_supportsFilters) items.retainWhere((item) => _matchesFilters(item, _fashionFilters));
+    final items = _filteredItems(_fashionFilters).toList();
     final priorities = List<String>.of(_activePriorities);
     final catalogueOrder = <String, int>{
       for (var i = 0; i < _items.length; i++) _items[i].id: i,
@@ -1046,7 +1443,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
                 const SizedBox(height: 7),
                 if (_criteriaError)
                   _message('Unable to load priorities.', retry: () => _loadItems(_subcategory!))
-                else if (_officialCriteria.isEmpty)
+                else if (_guestCriteriaCandidates.isEmpty)
                   Text('No official priorities available for this subcategory.', style: _small(color: _muted))
                 else if (criteria.isEmpty)
                   Text('No comparable priorities available.',
@@ -1232,6 +1629,9 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     );
   }
 
+  Iterable<KatalogItem> _filteredItems(Map<String, Set<String>> filters) =>
+      _supportsFilters ? _items.where((item) => _matchesFilters(item, filters)) : _items;
+
   bool _matchesFilters(KatalogItem item, Map<String, Set<String>> filters) =>
       filters.entries.every((entry) {
         if (entry.value.isEmpty) return true;
@@ -1273,11 +1673,27 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     return descriptions['$key:${value.toLowerCase()}'];
   }
 
+  // All Fashion choices means no restriction, including unclassified items.
+  // Preserve Education language AND semantics and other existing filters.
+  Map<String, Set<String>> _filtersWithSelection(
+    String key, Set<String> selected, Iterable<String> available,
+  ) {
+    final filters = Map<String, Set<String>>.of(_fashionFilters);
+    final all = available.toSet();
+    if (selected.isEmpty || (_isFashion && all.isNotEmpty &&
+        selected.length == all.length && selected.containsAll(all))) {
+      filters.remove(key);
+    } else {
+      filters[key] = Set<String>.of(selected);
+    }
+    return filters;
+  }
+
   Future<void> _showFashionFilter(_Criterion criterion) async {
     final key = criterion.key;
     final choices = _filterChoices(key);
     final keys = choices.keys.toList()..sort();
-    if (_isDress && key == 'size') {
+    if (_isFashion && key == 'size') {
       keys.sort((a, b) {
         final comparison = _fashionSizeOrder(a).compareTo(_fashionSizeOrder(b));
         return comparison == 0 ? a.compareTo(b) : comparison;
@@ -1303,8 +1719,8 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
       backgroundColor: Colors.white, barrierColor: Colors.black54,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       builder: (sheetContext) => StatefulBuilder(builder: (context, update) {
-        final proposed = {..._fashionFilters, key: draft};
-        final count = _items.where((item) => _matchesFilters(item, proposed)).length;
+        final proposed = _filtersWithSelection(key, draft, choices.keys);
+        final count = _filteredItems(proposed).length;
         return SafeArea(top: false, child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * .78),
           child: Padding(padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
@@ -1344,7 +1760,13 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
       }),
     );
     if (!mounted || result == null || ticket != _request) return;
-    setState(() { _searchMatchId = null; if (result.isEmpty) { _fashionFilters.remove(key); } else { _fashionFilters[key] = result; } });
+    final applied = _filtersWithSelection(key, result, choices.keys);
+    setState(() {
+      _searchMatchId = null;
+      _fashionFilters
+        ..clear()
+        ..addAll(applied);
+    });
   }
 
   Iterable<MapEntry<String, Set<String>>> get _orderedFilterEntries {
@@ -1568,8 +1990,15 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
       notes.add(_isEducation && key == 'certificate'
           ? 'Unknown certificate status last.' : (_isEducation ? 'Missing or non-comparable values last.' : 'Unavailable values last.'));
     }
+    if (_isTechnology && key == 'boost_clock') {
+      notes.add('Advertised maximum boost clock, not measured performance.');
+    }
     if (_isEducation && key == 'duration') {
-      notes.add('Week-based durations only; ranges use the lower endpoint.');
+      if (_subcategory?.trim().toLowerCase() == 'bootcamp') {
+        notes.add('Months converted to approximate weeks; ranges use the lower endpoint.');
+      } else {
+        notes.add('Explicit total learning hours only; weekly workloads and calendar spans are excluded.');
+      }
     }
     if (key == 'battery' &&
         _subcategory?.trim().toLowerCase() == 'laptop' &&
@@ -1580,68 +2009,125 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     return notes;
   }
 
-  bool _isPriceAttribute(String key) {
-    if (key == _priceKey) return true;
-    final normalized = _normalized(key);
-    return RegExp(r'(^|_)(price|harga|cost|amount)(_|$)')
-        .hasMatch(normalized);
+  String _displaySignature(String value) => value.trim().toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ');
+
+  bool _hasDisplayValue(dynamic value) {
+    if (value == null) return false;
+    if (value is List) return value.any(_hasDisplayValue);
+    if (value is Map) return value.values.any(_hasDisplayValue);
+    return !const {'', 'null', 'n/a', 'unknown', '-', '[]', '{}',
+      'not available'}.contains(_displaySignature(value.toString()));
   }
 
   List<MapEntry<String, dynamic>> _specificationEntries(KatalogItem item) {
-    final attributes = _attributes(item);
     final entries = <MapEntry<String, dynamic>>[];
     final seen = <String>{};
-
-    for (final entry in attributes.entries) {
-      if (_isPriceAttribute(entry.key)) continue;
-
-      final normalized = _normalized(entry.key);
-      if (item.rating != null &&
-          (normalized == 'rating' || normalized == 'score')) {
+    final price = _displaySignature(_priceText(item));
+    for (final entry in _attributes(item).entries) {
+      if (!_hasDisplayValue(entry.value)) continue;
+      final key = _normalized(entry.key);
+      final text = _displaySignature(_attributeText(entry.key, entry.value));
+      if (const {'price', 'harga', 'price_idr', 'harga_idr', 'tuition', 'exam_fee'}.contains(key)
+          && (text == price || (entry.value is num && entry.value == item.harga &&
+              const {'price', 'harga', 'price_idr', 'harga_idr'}.contains(key)))) {
         continue;
       }
-      if (!seen.add(normalized)) continue;
+      if (item.rating != null && const {'rating', 'score'}.contains(key) &&
+          text == _displaySignature(item.rating.toString())) {
+        continue;
+      }
+      if (key == 'brand' && text == _displaySignature(item.brand ?? '')) continue;
+      if (key == 'model' && text == _displaySignature(item.namaPilihan)) continue;
+      if (!seen.add('${_fashionAttributeKey(entry.key)}|$text')) continue;
       entries.add(entry);
     }
-
-    if (item.rating != null && !seen.contains('rating')) {
-      entries.add(MapEntry(_ratingKey, item.rating));
+    final nativePrices = entries.where((e) => _normalized(e.key) == 'native_price').toList();
+    entries.removeWhere((entry) {
+      if (_normalized(entry.key) != 'native_currency') return false;
+      final currency = entry.value.toString().trim().toUpperCase();
+      if (!RegExp(r'^[A-Z]{3}$').hasMatch(currency)) return false;
+      return nativePrices.any((price) => RegExp(
+        r'^' + currency + r'\s+\d', caseSensitive: false,
+      ).hasMatch(price.value.toString().trim()));
+    });
+    if (item.rating != null) entries.add(MapEntry(_ratingKey, item.rating));
+    final preferred = _guestCriteriaCandidates.map((c) => c.key).toList();
+    int rank(MapEntry<String, dynamic> entry) {
+      if (_isPrioritySpec(entry)) return 0;
+      final index = preferred.indexOf(_fashionAttributeKey(entry.key));
+      return index < 0 ? preferred.length + 1 : index + 1;
     }
+    final indexed = entries.asMap().entries.toList();
+    indexed.sort((a, b) {
+      final comparison = rank(a.value).compareTo(rank(b.value));
+      return comparison == 0 ? a.key.compareTo(b.key) : comparison;
+    });
+    return indexed.map((entry) => entry.value).toList();
+  }
 
-    if (_supportsFilters && _fashionFilters.isNotEmpty) {
-      final matching = entries.where(_isPrioritySpec).toList();
-      entries.removeWhere(_isPrioritySpec);
-      entries.insertAll(0, matching);
+  String _additionalDetails(KatalogItem item, List<MapEntry<String, dynamic>> entries) {
+    final raw = item.spesifikasi?.trim() ?? '';
+    if (!_hasDisplayValue(raw)) return '';
+    final known = <String>{
+      _displaySignature(item.namaPilihan),
+      _displaySignature(_priceText(item)),
+      for (final entry in entries) ...[
+        _displaySignature(entry.value.toString()),
+        _displaySignature(_attributeText(entry.key, entry.value)),
+        _displaySignature('${_label(entry.key)}: ${entry.value}'),
+        _displaySignature('${_label(entry.key)}: ${_attributeText(entry.key, entry.value)}'),
+      ],
+    };
+    if (known.contains(_displaySignature(raw))) return '';
+    // A semicolon can also separate colors or sizes. Match entire labeled
+    // fields, including their continuation values, before hiding anything.
+    final fields = <String, Set<String>>{};
+    for (final entry in entries) {
+      final key = _label(entry.key).toLowerCase();
+      fields.putIfAbsent(key, () => <String>{}).addAll([
+        _displaySignature(entry.value.toString()),
+        _displaySignature(_attributeText(entry.key, entry.value)),
+      ]);
     }
-    // Bring the active priority forward when it is also a product attribute.
-    for (final key in _activePriorities.reversed.where((key) => key != _priceKey)) {
-      final index = entries.indexWhere((entry) => _fashionAttributeKey(entry.key) == key);
-      if (index > 0) {
-        entries.insert(0, entries.removeAt(index));
+    final parts = raw.split(';');
+    final groups = <String>[];
+    for (final part in parts) {
+      if (groups.isNotEmpty && !part.contains(':')) {
+        groups[groups.length - 1] += ';$part';
+      } else {
+        groups.add(part);
       }
     }
-
-    return entries;
+    // Only hide the whole block if every field is a verified duplicate.
+    // Mixed or unfamiliar descriptions remain intact.
+    final duplicate = groups.every((group) {
+      final colon = group.indexOf(':');
+      if (colon < 0) return false;
+      final label = _label(group.substring(0, colon).trim()).toLowerCase();
+      final value = _displaySignature(group.substring(colon + 1));
+      return fields[label]?.contains(value) ?? false;
+    });
+    return duplicate ? '' : raw;
   }
 
   String _compactSpecText(MapEntry<String, dynamic> entry) {
     final rawValue = _attributeText(entry.key, entry.value).trim();
-    final value = _isDress && _fashionAttributeKey(entry.key) == 'material'
-        ? _fashionFilterLabel('material', rawValue)
-        : rawValue;
+    final value = rawValue;
     if (_isEducation) {
       if (_normalized(entry.key) == 'certificate') {
-        final status = _certificateAvailability(value);
+        final status = _certificateAvailability(entry.value.toString());
         if (status == 'Available') return 'Certificate available';
         if (status == 'Not available') return 'No certificate';
         return 'Certificate status unknown';
       }
-      if (_normalized(entry.key) == 'language') {
-        return _educationFilterLabels('language', value).join(' + ');
-      }
       return value;
     }
     final label = _label(entry.key);
+    if (_isFashion) {
+      if (_fashionAttributeKey(entry.key) == 'fit' || value == 'One Size') return value;
+      return '$label: $value';
+    }
     final normalizedLabel = label.toLowerCase();
 
     // Some values already describe themselves (e.g. processor model names).
@@ -1693,6 +2179,19 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     KatalogItem item,
   ) {
     final entries = _specificationEntries(item);
+    entries.removeWhere((entry) {
+      if (_isPrioritySpec(entry)) return false;
+      final key = _fashionAttributeKey(entry.key);
+      if (const {'native_price', 'native_currency'}.contains(key)) return true;
+      if (_isFashion && key == 'type') {
+        final value = entry.value.toString().trim().toLowerCase();
+        final sub = _subcategory?.trim().toLowerCase();
+        return (sub == 'accessories' && value == 'accessory') ||
+            (sub == 'bags' && value == 'bag') ||
+            (sub == 'jewelry' && value == 'jewelry');
+      }
+      return false;
+    });
     // Fashion cards prioritize meaningful Guest criteria over incidental details.
     // Keep More Details and active filter/sort priority unchanged.
     if (_isFashion) {
@@ -1765,7 +2264,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     final brand = item.brand?.trim() ?? '';
     final compactEntries = _compactSpecificationEntries(item);
     final allEntries = _specificationEntries(item);
-    final rawSpec = item.spesifikasi?.trim() ?? '';
+    final rawSpec = _additionalDetails(item, allEntries);
     final hasDetails = allEntries.isNotEmpty || rawSpec.isNotEmpty;
 
     return Container(
@@ -1998,8 +2497,6 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
     }.contains(_fashionAttributeKey(entry.key))).map((entry) =>
         signature(textOf(entry))).toSet();
     final extracted = <MapEntry<String, dynamic>>[];
-    final garment = const {'dress', 'upperwear', 'lowerwear', 'outerwear'}
-        .contains(_subcategory?.trim().toLowerCase());
     entries.removeWhere((entry) {
       if (_fashionAttributeKey(entry.key) != 'model') return false;
       final value = textOf(entry);
@@ -2007,13 +2504,9 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
       // Extract only an explicit parenthesized alphanumeric reference.
       final match = RegExp(r'\(([A-Za-z]*[0-9][A-Za-z0-9-]{3,})\)$')
           .firstMatch(value);
-      final description = match == null ? value : value.substring(0, match.start).trim();
-      final descriptive = garment && styles.isNotEmpty &&
-          RegExp(r'\b(dress|gaun|shirt|blouse|pants|trousers|jacket|coat|skirt|kaftan)\b',
-              caseSensitive: false).hasMatch(description);
       final duplicate = styles.contains(normalized) || name == normalized ||
           name.endsWith(' $normalized');
-      if (!descriptive && !duplicate) return false;
+      if (!duplicate) return false;
       final code = match?.group(1);
       if (code != null && codes.add(signature(code))) {
         extracted.add(MapEntry<String, dynamic>('product_code', code));
@@ -2039,7 +2532,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
 
   Future<void> _showItemDetails(KatalogItem item) async {
     final entries = _detailSpecificationEntries(item);
-    final rawSpec = item.spesifikasi?.trim() ?? '';
+    final rawSpec = _additionalDetails(item, entries);
 
     await showModalBottomSheet<void>(
       context: context,
@@ -2163,7 +2656,7 @@ class _GuestCategoryDetailScreenState extends State<GuestCategoryDetailScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        if (entries.isEmpty)
+                        if (entries.isEmpty && rawSpec.isEmpty)
                           Text(
                             'Additional specifications are not available.',
                             style: _small(color: _muted),
