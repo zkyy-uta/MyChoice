@@ -51,7 +51,6 @@ class _GuestExploreScreenState extends State<GuestExploreScreen> {
       final overview = await _repository.getOverview();
       final items = await _repository.getKatalog();
       final highlights = <_CatalogueHighlight>[];
-      var highlightsUnavailable = false;
       try {
         final rows = await Supabase.instance.client.rpc(
           'get_catalogue_highlights',
@@ -71,9 +70,8 @@ class _GuestExploreScreenState extends State<GuestExploreScreen> {
       } catch (error) {
         debugPrint('Guest highlights load failed: $error');
         highlights.clear();
-        highlightsUnavailable = true;
       }
-      return _ExploreData(overview, items, highlights, highlightsUnavailable);
+      return _ExploreData(overview, items, highlights);
     } catch (error) {
       debugPrint('Guest Explore catalogue load failed: $error');
       rethrow;
@@ -149,11 +147,17 @@ class _GuestExploreScreenState extends State<GuestExploreScreen> {
     }
   }
 
-  // RPC order first; fill unused slots with catalogue previews.
+  // Preserve RPC ranking; diversify only the catalogue preview slots.
   List<_CatalogueHighlight> _highlights(_ExploreData data) {
     final selected = [...data.highlights];
     final ids = selected.map((item) => item.id).toSet();
-    final subcategoryIds = <int>{};
+    String categoryKey(String name) => name.trim().toLowerCase();
+    String subcategoryKey(String category, String subcategory) =>
+        '${categoryKey(category)}/${subcategory.trim().toLowerCase()}';
+    final categories = selected.map((item) => categoryKey(item.namaKategori)).toSet();
+    final subcategories = selected.map((item) =>
+        subcategoryKey(item.namaKategori, item.namaSubKategori)).toSet();
+
     void add(KatalogItem item) {
       if (selected.length >= 4 || !ids.add(item.id)) return;
       selected.add(_CatalogueHighlight(
@@ -162,20 +166,18 @@ class _GuestExploreScreenState extends State<GuestExploreScreen> {
         namaKategori: item.namaKategori,
         namaSubKategori: item.namaSubKategori,
       ));
-      subcategoryIds.add(item.idSubKategori);
+      categories.add(categoryKey(item.namaKategori));
+      subcategories.add(subcategoryKey(item.namaKategori, item.namaSubKategori));
     }
 
-    // Give each available category a chance before filling remaining slots.
-    for (final category in data.overview.categories) {
-      for (final item in data.items) {
-        if (item.namaKategori == category.name) {
-          add(item);
-          break;
-        }
-      }
+    for (final item in data.items) {
+      if (!categories.contains(categoryKey(item.namaKategori))) add(item);
     }
     for (final item in data.items) {
-      if (!subcategoryIds.contains(item.idSubKategori)) add(item);
+      if (!subcategories.contains(
+          subcategoryKey(item.namaKategori, item.namaSubKategori))) {
+        add(item);
+      }
     }
     for (final item in data.items) {
       add(item);
@@ -411,10 +413,6 @@ class _GuestExploreScreenState extends State<GuestExploreScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            if (data.highlightsUnavailable)
-              const Text('Live highlights unavailable. Showing catalogue preview.')
-            else if (data.highlights.length < 4 && highlights.isNotEmpty)
-              const Text('Includes catalogue previews when usage data is limited.'),
             if (highlights.isEmpty)
               const Text('No options available.')
             else
@@ -918,13 +916,11 @@ class _GuestExploreScreenState extends State<GuestExploreScreen> {
 }
 
 class _ExploreData {
-  const _ExploreData(this.overview, this.items, this.highlights,
-      this.highlightsUnavailable);
+  const _ExploreData(this.overview, this.items, this.highlights);
 
   final KatalogOverview overview;
   final List<KatalogItem> items;
   final List<_CatalogueHighlight> highlights;
-  final bool highlightsUnavailable;
 }
 
 class _CatalogueHighlight {
