@@ -297,35 +297,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     'Fashion': 'assets/icons/fashion.png',
   };
 
-  // Subcategories by category (matching categories.json)
-  final Map<String, List<String>> _subcategories = {
-    'Technology': [
-      'Laptop',
-      'Smartphone',
-      'Tablet',
-      'Monitor',
-      'Gaming PC',
-      'Processor',
-      'Graphics Card',
-    ],
-    'Education': [
-      'Course',
-      'Certification',
-      'Bootcamp',
-      'University',
-      'Training Program',
-    ],
-    'Fashion': [
-      'Dress',
-      'Shoes',
-      'Accessories',
-      'Bags',
-      'Jewelry',
-      'Outerwear',
-      'Upperwear',
-      'Lowerwear',
-    ],
-  };
+  // Subcategories are loaded from the public catalogue overview.
+  final Map<String, List<String>> _subcategories = {};
+  bool _isLoadingSubcategories = false;
+  bool _subcategoryLoadFailed = false;
 
   // Real brand/model options per subcategory (from authentic catalogs)
   final Map<String, List<String>> _optionsBySubcategory = {
@@ -2994,12 +2969,30 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _selectedCategory == CatalogPresentation.fashion;
 
   Future<void> _loadSubcategoryCounts() async {
-    final repository = Provider.of<KatalogRepository?>(context, listen: false);
-    if (repository == null) return;
+    if (!mounted || _isLoadingSubcategories) return;
+    setState(() {
+      _isLoadingSubcategories = true;
+      _subcategoryLoadFailed = false;
+    });
     try {
-      final overview = await repository.getOverview();
+      final repository = Provider.of<KatalogRepository?>(context, listen: false);
+      if (repository == null) {
+        throw StateError('Catalogue repository unavailable');
+      }
+      final overview = await repository.getOverview().timeout(
+        const Duration(seconds: 20),
+      );
+      final grouped = <String, List<String>>{
+        for (final category in overview.categories) category.name: [],
+      };
+      for (final sub in overview.subcategories) {
+        grouped[overview.categoryFor(sub).name]?.add(sub.name);
+      }
       if (!mounted) return;
       setState(() {
+        _subcategories
+          ..clear()
+          ..addAll(grouped);
         _subcategoryCounts
           ..clear()
           ..addEntries(
@@ -3007,9 +3000,14 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
               (sub) => MapEntry(sub.name, sub.optionCount),
             ),
           );
+        _isLoadingSubcategories = false;
       });
     } catch (_) {
-      // Counts are optional; the cards still show without them.
+      if (!mounted) return;
+      setState(() {
+        _isLoadingSubcategories = false;
+        _subcategoryLoadFailed = true;
+      });
     }
   }
 
@@ -3266,6 +3264,23 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   Widget _buildSubcategoryCards() {
     final subcategories = _subcategories[_selectedCategory] ?? const <String>[];
+    if (_isLoadingSubcategories && subcategories.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_subcategoryLoadFailed && subcategories.isEmpty) {
+      return Column(
+        children: [
+          const Text('Unable to load subcategories.'),
+          TextButton(
+            onPressed: _loadSubcategoryCounts,
+            child: const Text('Retry'),
+          ),
+        ],
+      );
+    }
+    if (subcategories.isEmpty) {
+      return const Text('No subcategories available.');
+    }
     final isEducation = _selectedCategory == CatalogPresentation.education;
     final isFashion = _selectedCategory == CatalogPresentation.fashion;
     final accent = _catalogAccent;
