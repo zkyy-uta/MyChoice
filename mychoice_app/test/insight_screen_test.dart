@@ -28,7 +28,7 @@ void main() {
     expect(find.text('Your Common Priorities'), findsOneWidget);
     expect(find.text('Performance'), findsOneWidget);
     expect(find.text('What-If Usage'), findsOneWidget);
-    expect(find.text('Not tracked yet'), findsOneWidget);
+    expect(find.text('No What-If usage yet'), findsOneWidget);
     expect(find.text('Decision Pattern'), findsOneWidget);
     expect(tester.takeException(), isNull);
 

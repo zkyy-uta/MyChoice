@@ -79,6 +79,9 @@ Map<String, WidgetBuilder> buildAppRoutes() {
           initialCriteria: (args['criteria'] as Map?)?.map(
             (k, v) => MapEntry(k as String, v == true),
           ),
+          initialDraftId: args['draftId'] as String?,
+          initialTitle: args['title'] as String?,
+          initialStepName: args['stepName'] as String?,
         );
       }
       final user = context.read<AuthProvider>().user;

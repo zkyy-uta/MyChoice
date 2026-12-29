@@ -356,6 +356,7 @@ class _EmptyDashboardRepository implements DashboardRepository {
 
   @override
   Future<void> saveDraft({
+    String? draftId,
     required String category,
     String? subcategory,
     required String title,

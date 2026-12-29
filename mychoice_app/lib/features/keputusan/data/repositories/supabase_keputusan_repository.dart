@@ -11,7 +11,7 @@ class SupabaseKeputusanRepository implements KeputusanRepository {
 
   String get _currentUserId {
     final user = _client.auth.currentUser;
-    if (user == null) throw Exception('User belum login.');
+    if (user == null) throw Exception('User is not logged in.');
     return user.id;
   }
 
@@ -54,8 +54,8 @@ class SupabaseKeputusanRepository implements KeputusanRepository {
 
     if (idSubKategori == null) {
       throw Exception(
-        'Subkategori "$namaSubkategori" di kategori "$namaKategori" '
-        'tidak ditemukan. Pastikan seed data sudah dijalankan di Supabase.',
+        'Subcategory "$namaSubkategori" in category "$namaKategori" was not '
+        'found. Make sure the seed data has run in Supabase.',
       );
     }
 
@@ -83,9 +83,9 @@ class SupabaseKeputusanRepository implements KeputusanRepository {
         decisionHistoryId: decisionHistoryId,
       );
     } on PostgrestException catch (e) {
-      throw Exception('Gagal menyimpan keputusan: ${e.message}');
+      throw Exception('Failed to save decision: ${e.message}');
     } catch (e) {
-      throw Exception('Gagal menyimpan keputusan: $e');
+      throw Exception('Failed to save decision: $e');
     }
   }
 
@@ -112,9 +112,9 @@ class SupabaseKeputusanRepository implements KeputusanRepository {
         );
       }).toList();
     } on PostgrestException catch (e) {
-      throw Exception('Gagal memuat daftar keputusan: ${e.message}');
+      throw Exception('Failed to load decision list: ${e.message}');
     } catch (e) {
-      throw Exception('Gagal memuat daftar keputusan: $e');
+      throw Exception('Failed to load decision list: $e');
     }
   }
 
@@ -132,9 +132,9 @@ class SupabaseKeputusanRepository implements KeputusanRepository {
           .eq('id_keputusan', idKeputusan)
           .eq('id_pengguna', userId);
     } on PostgrestException catch (e) {
-      throw Exception('Gagal update status keputusan: ${e.message}');
+      throw Exception('Failed to update decision status: ${e.message}');
     } catch (e) {
-      throw Exception('Gagal update status keputusan: $e');
+      throw Exception('Failed to update decision status: $e');
     }
   }
 
@@ -149,9 +149,9 @@ class SupabaseKeputusanRepository implements KeputusanRepository {
           .eq('id_keputusan', idKeputusan)
           .eq('id_pengguna', userId);
     } on PostgrestException catch (e) {
-      throw Exception('Gagal menghapus keputusan: ${e.message}');
+      throw Exception('Failed to delete decision: ${e.message}');
     } catch (e) {
-      throw Exception('Gagal menghapus keputusan: $e');
+      throw Exception('Failed to delete decision: $e');
     }
   }
 }

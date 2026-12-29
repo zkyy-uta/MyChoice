@@ -235,7 +235,12 @@ class _ProfileSection extends StatelessWidget {
             color: Colors.white,
             borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
           ),
-          child: Column(children: children),
+          child: Column(
+            // Setiap ListTile dibungkus Material agar background dan ink splash
+            // ListTile tidak tersembunyi oleh DecoratedBox induk (menghindari
+            // peringatan framework yang bisa gagalkan tes widget).
+            children: children.map((child) => Material(child: child)).toList(),
+          ),
         ),
       ],
     );

@@ -12,11 +12,23 @@ import 'package:mychoice_app/core/widgets/basic_daily_decision_limit_dialog.dart
 import 'package:mychoice_app/core/utils/decision_key.dart';
 import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
 import 'package:mychoice_app/features/alternative_management/domain/repositories/personal_alternative_repository.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/repositories/personal_criteria_repository.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_classifier.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/subcategory_defaults.dart';
+import 'package:mychoice_app/features/katalog/domain/entities/katalog_criterion.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
 import 'package:mychoice_app/features/katalog/domain/repositories/katalog_repository.dart';
+import 'package:mychoice_app/features/katalog/presentation/catalog_presentation.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:mychoice_app/features/dashboard/domain/repositories/dashboard_repository.dart';
+import 'package:mychoice_app/features/guided_tour/guided_tour_controller.dart';
+import 'package:mychoice_app/features/guided_tour/guided_tour_target.dart';
+import 'package:mychoice_app/features/decision_engine/data/datasources/saw_calculator.dart';
+import 'package:mychoice_app/features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
+import 'package:mychoice_app/features/decision_engine/domain/entities/saw_computation.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/criterion_analysis_policy.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/saw_input_builder.dart';
 import 'package:provider/provider.dart';
 import '../history/history_detail_screen.dart';
 import '../history/history_sample_data.dart';
@@ -33,6 +45,10 @@ class CreateDecisionScreen extends StatefulWidget {
     this.initialOptions,
     this.initialPriorities,
     this.initialCriteria,
+    this.initialSpecs,
+    this.initialDraftId,
+    this.initialTitle,
+    this.initialStepName,
   });
 
   final bool isPremium;
@@ -41,6 +57,16 @@ class CreateDecisionScreen extends StatefulWidget {
   final List<String>? initialOptions;
   final Map<String, double>? initialPriorities;
   final Map<String, bool>? initialCriteria;
+
+  /// Spesifikasi awal untuk opsi yang diberikan lewat [initialOptions].
+  /// Dipakai saat opsi belum ada di katalog, mis. dari layar lain atau test.
+  final Map<String, Map<String, String>>? initialSpecs;
+
+  /// ID draft yang dilanjutkan lewat Resume. Dipakai agar penyimpanan draft
+  /// memperbarui baris yang sama, bukan membuat baris baru.
+  final String? initialDraftId;
+  final String? initialTitle;
+  final String? initialStepName;
 
   @override
   State<CreateDecisionScreen> createState() => _CreateDecisionScreenState();
@@ -69,6 +95,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   bool _isSavingPersonalCriteria = false;
   bool _isCheckingDailyDecisionLimit = false;
   String? _personalCriteriaError;
+  String? _draftId;
+  String? _savedTitle;
+  bool _preserveCriteriaOnCatalogLoad = false;
+  final GlobalKey _subcategorySectionKey = GlobalKey();
 
   // Manual option input (user-typed option not found in catalog)
   final TextEditingController _manualOptionController = TextEditingController();
@@ -79,6 +109,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   // Option specifications loaded from alternatives_catalog.json
   final Map<String, Map<String, String>> _optionSpecs = {};
+  final Map<String, List<String>> _bundledOptionsBySubcategory = {};
 
   // Catalog rows from Supabase (`catalog_options`) for the selected
   // subcategory, keyed by the normalized option name. Detail panel reads
@@ -87,184 +118,74 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   bool _isLoadingCatalogOptions = false;
   String? _catalogOptionsError;
 
+  // Criteria rows from the Supabase `criteria` table for the selected
+  // subcategory. These win over `SubcategoryDefaults` so the labels in the app
+  // are the same labels the catalog values are stored under.
+  final List<KatalogCriterion> _catalogCriteria = [];
+
   // Detail panel for the option the user tapped, plus the scroll controller
   // used to bring that panel into view.
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _optionDetailKey = GlobalKey();
+  final GlobalKey _optionsListKey = GlobalKey();
   String? _detailOption;
 
-  // Default criteria per subcategory (so criteria match the subcategory specs).
-  // e.g. Fashion → no Battery; Laptop → Price, RAM, Storage, Weight, etc.
-  final Map<String, List<String>> _defaultCriteriaBySubcategory = {
-    'Laptop': ['Price', 'RAM', 'Storage', 'Processor', 'Battery', 'Weight'],
-    'Smartphone': ['Price', 'RAM', 'Storage', 'Battery', 'Camera', 'Display'],
-    'Tablet': ['Price', 'RAM', 'Storage', 'Battery', 'Screen Size'],
-    'Monitor': ['Price', 'Screen Size', 'Refresh Rate', 'Resolution', 'Panel'],
-    'Gaming PC': ['Price', 'RAM', 'Storage', 'GPU', 'CPU Score'],
-    'Processor': ['Price', 'Cores', 'Threads', 'Base Clock', 'TDP'],
-    'Graphics Card': ['Price', 'VRAM', 'CUDA Cores', 'Boost Clock', 'TDP'],
-    'Course': ['Price', 'Rating', 'Duration', 'Instructor Experience'],
-    'Certification': [
-      'Price',
-      'Industry Recognition',
-      'Validity',
-      'Preparation Time',
-    ],
-    'Bootcamp': ['Price', 'Rating', 'Duration', 'Job Placement'],
-    'University': [
-      'Price',
-      'Campus Safety',
-      'Student Satisfaction',
-      'Job Placement Rate',
-    ],
-    'Training Program': ['Price', 'Rating', 'Duration', 'Curriculum Quality'],
-    'Dress': ['Price', 'Style', 'Material', 'Comfort', 'Durability'],
-    'Shoes': ['Price', 'Rating', 'Comfort', 'Weight', 'Durability'],
-    'Accessories': ['Price', 'Material', 'Style', 'Durability'],
-    'Bags': ['Price', 'Rating', 'Capacity', 'Weight', 'Durability'],
-    'Jewelry': ['Price', 'Material', 'Style', 'Durability'],
-    'Outerwear': [
-      'Price',
-      'Warmth',
-      'Water Resistance',
-      'Material',
-      'Durability',
-    ],
-  };
+  // Search, filter, and sort state for the Education/Fashion catalogue.
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _catalogOptionsScrollController = ScrollController();
+  String _searchQuery = '';
+  String? _sortBy;
+  final Map<String, String> _activeFilters = {};
+  final Map<String, int> _subcategoryCounts = {};
+  String? _selectedVariantSize;
+  String? _selectedVariantColor;
 
-  // Default priority split for each subcategory's default criteria.
-  final Map<String, Map<String, double>> _defaultPrioritiesBySubcategory = {
-    'Laptop': {
-      'Price': 25,
-      'RAM': 20,
-      'Storage': 20,
-      'Processor': 20,
-      'Battery': 10,
-      'Weight': 5,
-    },
-    'Smartphone': {
-      'Price': 25,
-      'RAM': 15,
-      'Storage': 15,
-      'Battery': 20,
-      'Camera': 15,
-      'Display': 10,
-    },
-    'Tablet': {
-      'Price': 25,
-      'RAM': 15,
-      'Storage': 15,
-      'Battery': 25,
-      'Screen Size': 20,
-    },
-    'Monitor': {
-      'Price': 25,
-      'Screen Size': 20,
-      'Refresh Rate': 15,
-      'Resolution': 20,
-      'Panel': 20,
-    },
-    'Gaming PC': {
-      'Price': 20,
-      'RAM': 20,
-      'Storage': 15,
-      'GPU': 25,
-      'CPU Score': 20,
-    },
-    'Processor': {
-      'Price': 25,
-      'Cores': 20,
-      'Threads': 15,
-      'Base Clock': 20,
-      'TDP': 20,
-    },
-    'Graphics Card': {
-      'Price': 20,
-      'VRAM': 25,
-      'CUDA Cores': 20,
-      'Boost Clock': 15,
-      'TDP': 20,
-    },
-    'Course': {
-      'Price': 30,
-      'Rating': 25,
-      'Duration': 20,
-      'Instructor Experience': 25,
-    },
-    'Certification': {
-      'Price': 30,
-      'Industry Recognition': 25,
-      'Validity': 25,
-      'Preparation Time': 20,
-    },
-    'Bootcamp': {
-      'Price': 30,
-      'Rating': 25,
-      'Duration': 20,
-      'Job Placement': 25,
-    },
-    'University': {
-      'Price': 25,
-      'Campus Safety': 15,
-      'Student Satisfaction': 25,
-      'Job Placement Rate': 35,
-    },
-    'Training Program': {
-      'Price': 30,
-      'Rating': 25,
-      'Duration': 20,
-      'Curriculum Quality': 25,
-    },
-    'Dress': {
-      'Price': 30,
-      'Style': 25,
-      'Material': 20,
-      'Comfort': 15,
-      'Durability': 10,
-    },
-    'Shoes': {
-      'Price': 30,
-      'Rating': 20,
-      'Comfort': 25,
-      'Weight': 10,
-      'Durability': 15,
-    },
-    'Accessories': {'Price': 30, 'Material': 20, 'Style': 25, 'Durability': 25},
-    'Bags': {
-      'Price': 25,
-      'Rating': 20,
-      'Capacity': 20,
-      'Weight': 15,
-      'Durability': 20,
-    },
-    'Jewelry': {'Price': 30, 'Material': 20, 'Style': 25, 'Durability': 25},
-    'Outerwear': {
-      'Price': 25,
-      'Warmth': 20,
-      'Water Resistance': 15,
-      'Material': 20,
-      'Durability': 20,
-    },
-  };
+  // Default criteria and priorities live in SubcategoryDefaults so the
+  // template migration can be tested against the same numbers.
+  Map<String, List<String>> get _defaultCriteriaBySubcategory =>
+      SubcategoryDefaults.criteriaBySubcategory;
+
+  Map<String, Map<String, double>> get _defaultPrioritiesBySubcategory =>
+      SubcategoryDefaults.prioritiesBySubcategory;
 
   @override
   void initState() {
     super.initState();
+    _draftId = widget.initialDraftId;
+    _savedTitle = widget.initialTitle;
+    final initialCriteria = widget.initialCriteria;
+    final hasInitialCriteria =
+        initialCriteria != null && initialCriteria.isNotEmpty;
     if (widget.initialCategory != null) {
       _selectedCategory = widget.initialCategory;
     }
     if (widget.initialSubcategory != null) {
       _selectedSubcategory = widget.initialSubcategory;
-      _applyCriteriaForSubcategory(widget.initialSubcategory!);
+      if (hasInitialCriteria) {
+        // Resume: keep the saved criteria and weights from the draft. The
+        // catalog load below must not replace them with defaults.
+        _preserveCriteriaOnCatalogLoad = true;
+      } else {
+        _applyCriteriaForSubcategory(widget.initialSubcategory!);
+      }
+    }
+    if (widget.initialSubcategory != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_loadCatalogCriteria(widget.initialSubcategory!));
+      });
     }
     if (widget.initialOptions != null) {
       _selectedOptions.addAll(widget.initialOptions!.take(_maxOptions));
+      _tappedOptions.addAll(_selectedOptions);
+    }
+    if (widget.initialSpecs != null) {
+      _optionSpecs.addAll(widget.initialSpecs!);
     }
     if (widget.initialPriorities != null) {
       _priorities.addAll(widget.initialPriorities!);
     }
-    final initialCriteria = widget.initialCriteria;
-    if (initialCriteria != null && initialCriteria.isNotEmpty) {
+    if (hasInitialCriteria) {
       _selectedCriteria
         ..clear()
         ..addAll(initialCriteria);
@@ -282,6 +203,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       }
     });
     _loadOptionSpecs();
+    unawaited(_loadSubcategoryCounts());
     final initialSubcategory = widget.initialSubcategory;
     if (initialSubcategory != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -289,6 +211,40 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         unawaited(_loadCatalogOptions(initialSubcategory));
       });
     }
+    if (widget.initialStepName != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _scrollToStep(widget.initialStepName!);
+      });
+    }
+  }
+
+  /// Resume membawa user kembali ke bagian yang terakhir dikerjakan.
+  void _scrollToStep(String stepName) {
+    final step = stepName.toLowerCase();
+    String? targetId;
+    BuildContext? targetContext;
+    if (step.contains('category')) {
+      targetId = GuidedTourKeys.categorySection;
+    } else if (step.contains('subcategory')) {
+      targetContext = _subcategorySectionKey.currentContext;
+    } else if (step.contains('option')) {
+      targetId = GuidedTourKeys.optionsSection;
+    } else if (step.contains('criteria')) {
+      targetId = GuidedTourKeys.criteriaSection;
+    } else if (step.contains('priorit')) {
+      targetId = GuidedTourKeys.prioritiesSection;
+    }
+    targetContext ??= targetId == null
+        ? null
+        : GuidedTourTargetRegistry.contextFor(targetId);
+    if (targetContext == null) return;
+    Scrollable.ensureVisible(
+      targetContext,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+      alignment: 0.08,
+    );
   }
 
   Future<void> _loadOptionSpecs() async {
@@ -299,16 +255,36 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       final data = jsonDecode(jsonString) as Map<String, dynamic>;
       final categories = data['categories'] as Map<String, dynamic>;
 
+      final bundledOptions = <String, List<String>>{};
       for (final catEntry in categories.entries) {
-        final alternatives = catEntry.value['alternatives'] as List<dynamic>?;
-        if (alternatives == null) continue;
+        final entry = catEntry.value;
+        if (entry is! Map) continue;
+        final subcategoryName = (entry['name'] as String?)?.trim();
+        final alternatives = entry['alternatives'];
+        if (alternatives is! List) continue;
+        final names = <String>[];
         for (final alt in alternatives) {
+          if (alt is! Map) continue;
           final name = alt['name'] as String?;
-          final specs = alt['specs'] as Map<String, dynamic>?;
-          if (name == null || specs == null) continue;
-          _optionSpecs[name] = specs.map((k, v) => MapEntry(k, v.toString()));
+          final specs = alt['specs'];
+          if (name == null) continue;
+          names.add(name);
+          if (specs is Map) {
+            _optionSpecs[name] = specs.map(
+              (k, v) => MapEntry(k.toString(), v.toString()),
+            );
+          }
+        }
+        if (subcategoryName != null && subcategoryName.isNotEmpty) {
+          bundledOptions[subcategoryName] = names;
         }
       }
+      if (!mounted) return;
+      setState(() {
+        _bundledOptionsBySubcategory
+          ..clear()
+          ..addAll(bundledOptions);
+      });
     } catch (e) {
       // Specs load failure is non-fatal; options can still be selected manually.
     }
@@ -346,6 +322,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Bags',
       'Jewelry',
       'Outerwear',
+      'Upperwear',
+      'Lowerwear',
     ],
   };
 
@@ -566,6 +544,23 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Zara Water-Repellent Quilted Parka',
       'Canada Goose Expedition Down Parka',
     ],
+    'Upperwear': [
+      "Men's T-Shirt Short Sleeve Regular Fit Cotton Loose 330626",
+      "Men's T-Shirt Short Sleeve Regular Fit Cotton Banne",
+      'Basic U-Neck T-Shirt',
+      'Soft Cotton Round Hem T-Shirt Long Sleeve',
+      'Madison Top',
+      'Tweed Boxy Top - Navy Blue Felize',
+      'Ribbed Cotton Top',
+    ],
+    'Lowerwear': [
+      'Washed Twill Skort',
+      'Wide High Waist Jeans',
+      'Dream Skirt',
+      'Jeans EZY Lebar Lurus',
+      'Pleated Wool Trousers',
+      'Straight Cut Denim',
+    ],
   };
 
   /// Options shown for the current subcategory. When `catalog_options` has
@@ -582,7 +577,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
             a.namaPilihan.toLowerCase().compareTo(b.namaPilihan.toLowerCase()),
       );
     if (catalogItems.isEmpty) {
-      return [...?_optionsBySubcategory[subcategory]];
+      final bundled =
+          _bundledOptionsBySubcategory[subcategory] ??
+          _optionsBySubcategory[subcategory];
+      return [...?bundled];
     }
 
     final options = <String>[];
@@ -619,8 +617,11 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   List<String> get _criteriaForPersonalOption {
     final criteria = <String>[];
-    for (final criterion
-        in _defaultCriteriaBySubcategory[_selectedSubcategory] ?? const []) {
+    final subcategory = _selectedSubcategory;
+    final defaults = subcategory == null
+        ? null
+        : _criteriaLabelsFor(subcategory);
+    for (final criterion in defaults ?? const <String>[]) {
       if (!criteria.contains(criterion)) criteria.add(criterion);
     }
     for (final criterion in _selectedCriteria.keys) {
@@ -639,6 +640,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   void _selectCategory(String category) {
     setState(() {
       _selectedCategory = category;
+      _savedTitle = null;
+      _preserveCriteriaOnCatalogLoad = false;
       _selectedSubcategory = null; // Reset subcategory
       _personalOptions.clear();
       _isLoadingPersonalOptions = false;
@@ -652,15 +655,47 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _catalogItems.clear();
       _catalogOptionsError = null;
       _isLoadingCatalogOptions = false;
+      _searchQuery = '';
+      _searchController.clear();
+      _sortBy = null;
+      _activeFilters.clear();
+      _selectedVariantSize = null;
+      _selectedVariantColor = null;
     });
+    _notifyTour(GuidedTourController.actionCategorySelected);
+    unawaited(_loadSubcategoryCounts());
+  }
+
+  void _notifyTour(String action) {
+    try {
+      context.read<GuidedTourController>().onAction(action);
+    } catch (_) {
+      // Tour is optional in isolated screens and tests.
+    }
+  }
+
+  void _setTourOverlayVisible(bool visible) {
+    try {
+      final tour = context.read<GuidedTourController>();
+      if (visible) {
+        tour.resumeOverlay();
+      } else {
+        tour.suspendOverlay();
+      }
+    } catch (_) {
+      // Tour is optional in isolated screens and tests.
+    }
   }
 
   void _selectSubcategory(String subcategory) {
     final category = _selectedCategory;
     setState(() {
       _selectedSubcategory = subcategory;
+      _savedTitle = null;
+      _preserveCriteriaOnCatalogLoad = false;
       _detailOption = null;
       _catalogItems.clear();
+      _catalogCriteria.clear();
       _catalogOptionsError = null;
       _isLoadingCatalogOptions = false;
       _personalOptions.clear();
@@ -668,8 +703,16 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _personalCriteria.clear();
       _isLoadingPersonalCriteria = false;
       _personalCriteriaError = null;
+      _searchQuery = '';
+      _searchController.clear();
+      _sortBy = null;
+      _activeFilters.clear();
+      _selectedVariantSize = null;
+      _selectedVariantColor = null;
     });
+    _notifyTour(GuidedTourController.actionSubcategorySelected);
     _applyCriteriaForSubcategory(subcategory);
+    unawaited(_loadCatalogCriteria(subcategory));
     unawaited(_loadPersonalOptions(subcategory));
     unawaited(_loadCatalogOptions(subcategory));
     if (category != null) {
@@ -785,9 +828,124 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     }
   }
 
+  /// Loads the criteria of [subcategory] from the `criteria` table. The app
+  /// list then matches the catalog data, so every criterion can be scored.
+  Future<void> _loadCatalogCriteria(String subcategory) async {
+    final repository = Provider.of<KatalogRepository?>(context, listen: false);
+    if (repository == null) return;
+    try {
+      final criteria = await repository.getCriteria(subcategory);
+      if (!mounted || _selectedSubcategory != subcategory) return;
+      setState(() {
+        _catalogCriteria
+          ..clear()
+          ..addAll(criteria);
+      });
+      if (criteria.isNotEmpty && !_preserveCriteriaOnCatalogLoad) {
+        _applyCriteriaForSubcategory(subcategory);
+      }
+    } catch (_) {
+      // Keep the built-in defaults when the catalog criteria are unavailable.
+    }
+  }
+
+  /// Criteria labels of the selected subcategory: database first, built-in
+  /// defaults as fallback. Descriptive labels such as `Level` or `Material`
+  /// are left out because they have no better/worse direction to score, and
+  /// labels whose catalog data has no number are left out too, so the list
+  /// only holds criteria that really enter the SAW count.
+  List<String>? _criteriaLabelsFor(String subcategory) {
+    final labels = _baseCriteriaLabelsFor(subcategory);
+    if (labels == null || labels.isEmpty) return labels;
+    return _scorableCriteriaLabels(labels);
+  }
+
+  /// Criteria labels of the subcategory before the catalog data check.
+  List<String>? _baseCriteriaLabelsFor(String subcategory) {
+    if (_catalogCriteria.isNotEmpty) {
+      final labels = [
+        for (final criterion in _catalogCriteria)
+          if (CriterionAnalysisPolicy.canAnalyze(
+            name: criterion.name,
+            attributeKey: criterion.attributeKey,
+          ))
+            criterion.name,
+      ];
+      if (labels.isNotEmpty) return labels;
+    }
+    return _defaultCriteriaBySubcategory[subcategory];
+  }
+
+  /// Keeps only criteria that have a number in the catalog for at least one
+  /// option of the subcategory. Example: Monitor `Screen size` has no `size`
+  /// value in any row, so it would get a weight but never be counted.
+  List<String> _scorableCriteriaLabels(List<String> labels) {
+    final options = _availableOptions;
+    if (options.isEmpty) return labels;
+    final specs = <String, Map<String, String>>{
+      for (final option in options) option: _specsForOption(option),
+    };
+    final scorable = [
+      for (final label in labels)
+        if (options.any(
+          (option) =>
+              SawInputBuilder.parseCriterionValue(
+                criterion: label,
+                specs: specs[option],
+                catalogPrice: _catalogItemFor(option)?.harga,
+              ) !=
+              null,
+        ))
+          label,
+    ];
+    // Keep the full list when nothing can be scored; an empty list would stop
+    // the user from building a decision at all.
+    return scorable.isEmpty ? labels : scorable;
+  }
+
+  /// Removes criteria that cannot be scored once the catalog options load.
+  /// The check needs their values, so it cannot run before the options are in.
+  void _dropUnscorableCriteria(String subcategory) {
+    final base = _baseCriteriaLabelsFor(subcategory);
+    if (base == null || base.isEmpty) return;
+    final scorable = _scorableCriteriaLabels(base).toSet();
+    final toRemove = _selectedCriteria.keys
+        .where((label) => base.contains(label) && !scorable.contains(label))
+        .toList();
+    if (toRemove.isEmpty) return;
+    setState(() {
+      for (final label in toRemove) {
+        _selectedCriteria.remove(label);
+        _priorities.remove(label);
+      }
+      _normalizePriorities();
+    });
+    _syncPriorityControllers();
+  }
+
+  /// Scales the active priorities back to 100% without changing their ratio.
+  void _normalizePriorities() {
+    final active = _selectedCriteria.entries
+        .where((entry) => entry.value)
+        .map((entry) => entry.key)
+        .toList();
+    if (active.isEmpty) return;
+    final total = active.fold<double>(
+      0,
+      (sum, key) => sum + (_priorities[key] ?? 0),
+    );
+    if (total <= 0) {
+      _rebalancePriorities();
+      return;
+    }
+    for (final key in active) {
+      _priorities[key] = (_priorities[key] ?? 0) / total * 100;
+    }
+  }
+
   void _applyCriteriaForSubcategory(String subcategory) {
-    final defaults = _defaultCriteriaBySubcategory[subcategory];
-    if (defaults == null) return;
+    final defaults = _criteriaLabelsFor(subcategory);
+    if (defaults == null || defaults.isEmpty) return;
 
     final newCriteria = <String, bool>{};
     final newPriorities = <String, double>{};
@@ -861,13 +1019,23 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Bags' => ['Price', 'Capacity', 'Weight'],
       'Jewelry' => ['Price', 'Material'],
       'Outerwear' => ['Price', 'Warmth', 'Material'],
+      'Upperwear' => ['Price', 'Material', 'Fit'],
+      'Lowerwear' => ['Price', 'Material', 'Fit', 'Style'],
       _ => ['Price'],
     };
   }
 
   /// Converts a criterion label to the `catalog_options.atribut` key,
-  /// e.g. `Screen Size` → `screen_size`, `Price` → `harga`.
+  /// e.g. `Screen Size` → `screen_size`, `Price` → `harga`. The key stored in
+  /// the `criteria` table wins when the label has one.
   String _attributeKeyFor(String label) {
+    for (final criterion in _catalogCriteria) {
+      if (criterion.name.trim().toLowerCase() == label.trim().toLowerCase()) {
+        final key = criterion.attributeKey;
+        if (key != null && key.isNotEmpty) return key;
+        break;
+      }
+    }
     if (label.trim().toLowerCase() == 'price') return 'harga';
     return label
         .trim()
@@ -977,6 +1145,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     }
 
     if (addedAny) setState(() {});
+    if (addedAny && _selectedOptions.length >= 2) {
+      _notifyTour(GuidedTourController.actionOptionsAdded);
+    }
     if (reachedLimit) _showOptionLimitDialog(maxOptions);
   }
 
@@ -1234,6 +1405,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     setState(() {
       if (!_selectedOptions.contains(option)) _selectedOptions.add(option);
     });
+    if (_selectedOptions.length >= 2) {
+      _notifyTour(GuidedTourController.actionOptionsAdded);
+    }
   }
 
   Future<void> _editPersonalOption(Alternative option) async {
@@ -1388,6 +1562,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _rebalancePriorities();
     });
     _syncPriorityControllers();
+    if (_selectedCriteria.values.any((selected) => selected)) {
+      _notifyTour(GuidedTourController.actionCriteriaSelected);
+    }
   }
 
   TextEditingController _priorityControllerFor(String criterion) =>
@@ -1426,11 +1603,17 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           ? 0
           : parsed.clamp(0, 100).toDouble();
     });
+    if (_isPriorityTotalValid) {
+      _notifyTour(GuidedTourController.actionPrioritiesSet);
+    }
   }
 
   void _distributePrioritiesEvenly() {
     setState(_rebalancePriorities);
     _syncPriorityControllers();
+    if (_isPriorityTotalValid) {
+      _notifyTour(GuidedTourController.actionPrioritiesSet);
+    }
   }
 
   /// Rebalance all active criteria priorities so they total 100%.
@@ -1527,8 +1710,24 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       return;
     }
 
-    if (!widget.isPremium) {
-      if (_isCheckingDailyDecisionLimit) return;
+    // A decision made during the guide tour is a demo: it skips the daily
+    // quota check and ResultScreen never saves it, so a Basic user keeps
+    // their full quota for a real decision after the tour.
+    bool isTourDemo = false;
+    try {
+      isTourDemo = context.read<GuidedTourController>().isActive;
+    } catch (_) {
+      // Tour is optional in isolated screens and tests.
+    }
+
+    // Hide the tour card while the daily limit, review, and processing dialogs
+    // are open. The tour returns on ResultScreen at step 9/10.
+    _setTourOverlayVisible(false);
+    if (!isTourDemo && !widget.isPremium) {
+      if (_isCheckingDailyDecisionLimit) {
+        _setTourOverlayVisible(true);
+        return;
+      }
       setState(() => _isCheckingDailyDecisionLimit = true);
       bool canCreateDecision;
       try {
@@ -1536,6 +1735,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
             .read<DecisionHistoryProvider>()
             .canCreateDecisionToday();
       } catch (error) {
+        _setTourOverlayVisible(true);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1549,6 +1749,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       if (!mounted) return;
       if (!canCreateDecision) {
         final action = await showBasicDailyDecisionLimitDialog(context);
+        _setTourOverlayVisible(true);
         if (!mounted) return;
         handleBasicDailyDecisionLimitAction(context, action);
         return;
@@ -1566,22 +1767,49 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         totalPriority: _totalPriority,
       ),
     );
-    if (shouldCalculate != true || !mounted) return;
+    if (shouldCalculate != true || !mounted) {
+      _setTourOverlayVisible(true);
+      return;
+    }
 
-    final calculationComplete = await showDialog<bool>(
+    final input = _buildSawInput();
+    if (input == null) {
+      _setTourOverlayVisible(true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Cannot calculate yet: the selected criteria need numeric values '
+            'for every option.',
+          ),
+          backgroundColor: AppColors.error80,
+        ),
+      );
+      return;
+    }
+
+    final repository = _decisionEngineRepository();
+    final computation = await showDialog<SawComputation>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const _ProcessingDecisionDialog(),
+      builder: (_) => _ProcessingDecisionDialog(
+        calculate: () => _calculateSaw(input, repository),
+      ),
     );
-    if (calculationComplete != true || !mounted) return;
+    if (computation == null || !mounted) {
+      _setTourOverlayVisible(true);
+      return;
+    }
 
-    final rankedChoices = _selectedOptions.asMap().entries.map((entry) {
-      final score = (0.89 - entry.key * 0.06).clamp(0.50, 0.99);
-      return RankedChoice(
-        name: entry.value,
-        score: double.parse(score.toStringAsFixed(2)),
-      );
-    }).toList();
+    final rankedChoices = computation.result.ranking
+        .map(
+          (ranked) => RankedChoice(
+            name: ranked.alternative.name,
+            score: double.parse(
+              (ranked.compositeScore / 100).toStringAsFixed(4),
+            ),
+          ),
+        )
+        .toList();
 
     // Kunci kuota dibuat sekali untuk hasil keputusan ini, lalu dipakai ulang
     // oleh layar hasil dan semua simulasi What-If.
@@ -1594,20 +1822,114 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           category: _selectedCategory ?? 'Technology',
           subcategory: _selectedSubcategory ?? 'Laptop',
           choices: rankedChoices,
+          sawResult: computation.result,
+          matrix: computation.input.matrix,
+          criteriaMap: computation.input.criteriaMap,
+          weights: computation.input.weights,
+          excludedCriteria: computation.input.excludedCriteria,
           priorities: Map<String, dynamic>.from(
             _priorities.map((key, value) => MapEntry(key, value)),
           ),
+          isTourDemo: isTourDemo,
           onSave: _saveDecision,
         ),
       ),
     );
   }
 
+  /// Spesifikasi opsi dari katalog (Supabase) dan data bawaan aplikasi.
+  Map<String, String> _specsForOption(String name) {
+    final specs = <String, String>{...?_optionSpecs[name]};
+    final item = _catalogItemFor(name);
+    if (item != null) {
+      // Also index every value under its criterion label, so `Battery life`
+      // finds the `battery` value that the SAW builder looks for by label.
+      for (final criterion in _catalogCriteria) {
+        final key = criterion.attributeKey;
+        if (key == null || key.isEmpty) continue;
+        final value = item.atribut[key]?.toString().trim() ?? '';
+        if (value.isEmpty) continue;
+        specs.putIfAbsent(criterion.name, () => value);
+      }
+      for (final entry in item.atribut.entries) {
+        specs.putIfAbsent(entry.key, () => entry.value.toString());
+      }
+    }
+    return specs;
+  }
+
+  /// Cost/benefit direction of the selected criteria, taken from the
+  /// `criteria` table when the subcategory has rows there.
+  Map<String, CriterionType>? _criterionTypes() {
+    if (_catalogCriteria.isEmpty) return null;
+    return {
+      for (final criterion in _catalogCriteria)
+        criterion.name: criterion.isCost
+            ? CriterionType.cost
+            : CriterionType.benefit,
+    };
+  }
+
+  SawInput? _buildSawInput() {
+    final selected = _selectedCriteria.entries
+        .where((entry) => entry.value)
+        .map((entry) => entry.key)
+        .toList();
+    final specs = <String, Map<String, String>>{};
+    final prices = <String, double>{};
+    for (final option in _selectedOptions) {
+      specs[option] = _specsForOption(option);
+      final price = _catalogItemFor(option)?.harga;
+      if (price != null && price > 0) prices[option] = price;
+    }
+    return SawInputBuilder.build(
+      optionNames: List<String>.from(_selectedOptions),
+      specsByOption: specs,
+      catalogPrices: prices,
+      selectedCriteria: selected,
+      priorities: _priorities,
+      criterionTypes: _criterionTypes(),
+    );
+  }
+
+  DecisionEngineRepositoryImpl? _decisionEngineRepository() {
+    try {
+      return context.read<DecisionEngineRepositoryImpl>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Hitung SAW lokal lebih dulu, lalu coba backend. Backend punya batas waktu
+  /// 4 detik; bila gagal, hasil lokal dengan rumus yang sama tetap dipakai.
+  Future<SawComputation> _calculateSaw(
+    SawInput input,
+    DecisionEngineRepositoryImpl? repository,
+  ) async {
+    final local = SAWCalculator.calculate(
+      matrix: input.matrix,
+      criteriaMap: input.criteriaMap,
+      weights: input.weights,
+    );
+    if (repository == null) {
+      return SawComputation(result: local, input: input);
+    }
+
+    final remote = await repository.calculateWithBackend(
+      matrix: input.matrix,
+      weights: input.weights,
+      criteriaMap: input.criteriaMap,
+    );
+    return SawComputation(result: remote ?? local, input: input);
+  }
+
   @override
   void dispose() {
     _newCriteriaController.dispose();
     _manualOptionController.dispose();
+    _searchController.dispose();
     _scrollController.dispose();
+    _catalogOptionsScrollController.dispose();
     for (final controller in _priorityControllers.values) {
       controller.dispose();
     }
@@ -1623,195 +1945,219 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         unawaited(_handleLeaveRequest());
       },
       child: MobileBackground(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: Text('Create New Decision', style: AppTypography.appBarTitle),
+        child: Scaffold(
           backgroundColor: Colors.transparent,
-          elevation: 0,
-          centerTitle: true,
-        ),
-        body: SingleChildScrollView(
-          controller: _scrollController,
-          padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Subtitle
-              Text(
-                'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
-                style: AppTypography.small.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 1. Choose Category
-              _buildSectionTitle('Choose Category'),
-              const SizedBox(height: AppSpacing.md),
-              _buildCategoryCards(),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 2. Choose Subcategory
-              if (_selectedCategory != null) ...[
-                _buildSectionTitle('Choose Subcategory'),
-                const SizedBox(height: AppSpacing.md),
-                _buildSubcategoryChips(),
-                const SizedBox(height: AppSpacing.xxl),
-              ],
-
-              // 3. Options Compared
-              _buildSectionTitle('Options Compared'),
-              const SizedBox(height: AppSpacing.md),
-              _buildOptionsSection(),
-              const SizedBox(height: AppSpacing.xxl),
-
-              // 4. Criteria
-              _buildSectionTitle('Criteria'),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Suggested criteria for comparing your options:',
-                style: AppTypography.small.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _buildCriteriaCheckboxes(),
-              if (_selectedCategory == null || _selectedSubcategory == null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: Text(
-                    'Select a category and subcategory to add personal criteria.',
-                    style: AppTypography.small.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ),
-              if (_personalCriteriaError != null) ...[
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            title: Text(
+              'Create New Decision',
+              style: AppTypography.appBarTitle,
+            ),
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            centerTitle: true,
+          ),
+          body: SingleChildScrollView(
+            controller: _scrollController,
+            padding: const EdgeInsets.all(AppSpacing.screenHorizontal),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Subtitle
                 Text(
-                  _personalCriteriaError!,
-                  style: AppTypography.small.copyWith(color: AppColors.error80),
+                  'Make a Decision: Select the options you want to compare and set your priorities based on your needs.',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: AppSpacing.sm),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: OutlinedButton(
-                  onPressed:
-                      _selectedCategory == null ||
-                          _selectedSubcategory == null ||
-                          _isLoadingPersonalCriteria ||
-                          _isSavingPersonalCriteria
-                      ? null
-                      : _showAddCriteriaDialog,
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.buttonRadius,
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 1. Choose Category
+                _buildSectionTitle('Choose Category'),
+                const SizedBox(height: AppSpacing.md),
+                _buildCategoryCards(),
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 2. Choose Subcategory
+                if (_selectedCategory != null) ...[
+                  _buildSectionTitle('Choose Subcategory'),
+                  const SizedBox(height: AppSpacing.md),
+                  GuidedTourTarget(
+                    id: GuidedTourKeys.subcategorySection,
+                    child: KeyedSubtree(
+                      key: _subcategorySectionKey,
+                      child: _buildSubcategoryCards(),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xxl),
+                ],
+
+                // 3. Options Compared
+                _buildSectionTitle('Options Compared'),
+                const SizedBox(height: AppSpacing.md),
+                GuidedTourTarget(
+                  id: GuidedTourKeys.optionsSection,
+                  child: _buildOptionsSection(),
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+
+                // 4. Criteria
+                _buildSectionTitle('Criteria'),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Suggested criteria for comparing your options. Criteria '
+                  'without a number in the catalog are not listed.',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                GuidedTourTarget(
+                  id: GuidedTourKeys.criteriaSection,
+                  child: _buildCriteriaCheckboxes(),
+                ),
+                if (_selectedCategory == null || _selectedSubcategory == null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Text(
+                      'Select a category and subcategory to add personal criteria.',
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
                       ),
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.add,
-                        size: 20,
-                        color: AppColors.textPurple,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Add Criteria',
-                        style: AppTypography.buttonMedium.copyWith(
-                          color: AppColors.textPurple,
+                if (_personalCriteriaError != null) ...[
+                  Text(
+                    _personalCriteriaError!,
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.error80,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: OutlinedButton(
+                    onPressed:
+                        _selectedCategory == null ||
+                            _selectedSubcategory == null ||
+                            _isLoadingPersonalCriteria ||
+                            _isSavingPersonalCriteria
+                        ? null
+                        : _showAddCriteriaDialog,
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: AppColors.border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.buttonRadius,
                         ),
                       ),
-                    ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.add,
+                          size: 20,
+                          color: AppColors.textPurple,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Add Criteria',
+                          style: AppTypography.buttonMedium.copyWith(
+                            color: AppColors.textPurple,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xxl),
+                const SizedBox(height: AppSpacing.xxl),
 
-              // 5. Set Priorities
-              _buildSectionTitle('Set Priorities'),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Enter a percentage for each criterion (0-100). The total is '
-                'checked automatically.',
-                style: AppTypography.small.copyWith(
-                  color: AppColors.textSecondary,
+                // 5. Set Priorities
+                _buildSectionTitle('Set Priorities'),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Enter a percentage for each criterion (0-100). The total is '
+                  'checked automatically.',
+                  style: AppTypography.small.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _distributePrioritiesEvenly,
-                  icon: const Icon(Icons.balance, size: 16),
-                  label: const Text('Split evenly'),
+                const SizedBox(height: AppSpacing.sm),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _distributePrioritiesEvenly,
+                    icon: const Icon(Icons.balance, size: 16),
+                    label: const Text('Split evenly'),
+                  ),
                 ),
-              ),
-              _buildPriorityHint(),
-              _buildPrioritySliders(),
-              const SizedBox(height: AppSpacing.md),
-              _buildTotalPriority(),
-              const SizedBox(height: AppSpacing.xxl),
+                _buildPriorityHint(),
+                GuidedTourTarget(
+                  id: GuidedTourKeys.prioritiesSection,
+                  child: _buildPrioritySliders(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _buildTotalPriority(),
+                const SizedBox(height: AppSpacing.xxl),
 
-              // 6. Make a Decision Button
-              SizedBox(
-                width: double.infinity,
-                height: 56,
-                child: ElevatedButton(
-                  onPressed: _isCheckingDailyDecisionLimit
-                      ? null
-                      : _makeDecision,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.buttonRadius,
+                // 6. Make a Decision Button
+                GuidedTourTarget(
+                  id: GuidedTourKeys.makeDecisionButton,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: ElevatedButton(
+                      onPressed: _isCheckingDailyDecisionLimit
+                          ? null
+                          : _makeDecision,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryDark,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.buttonRadius,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        _isCheckingDailyDecisionLimit
+                            ? 'Checking limit...'
+                            : 'Make a Decision',
+                        style: AppTypography.buttonLarge,
                       ),
                     ),
                   ),
-                  child: Text(
-                    _isCheckingDailyDecisionLimit
-                        ? 'Checking limit...'
-                        : 'Make a Decision',
-                    style: AppTypography.buttonLarge,
-                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xxl),
-            ],
+                const SizedBox(height: AppSpacing.xxl),
+              ],
+            ),
           ),
-        ),
-        bottomNavigationBar: BottomNavigation(
-          selectedIndex: 1,
-          onSelected: (index) {
-            switch (index) {
-              case 0:
-                unawaited(_handleLeaveRequest(route: '/dashboard'));
-                break;
-              case 1:
-                break;
-              case 2:
-                unawaited(_handleLeaveRequest(route: '/insight'));
-                break;
-              case 3:
-                unawaited(_handleLeaveRequest(route: '/history'));
-                break;
-              case 4:
-                unawaited(_handleLeaveRequest(route: '/profile'));
-                break;
-            }
-          },
-        ),
+          bottomNavigationBar: BottomNavigation(
+            selectedIndex: 1,
+            onSelected: (index) {
+              switch (index) {
+                case 0:
+                  unawaited(_handleLeaveRequest(route: '/dashboard'));
+                  break;
+                case 1:
+                  break;
+                case 2:
+                  unawaited(_handleLeaveRequest(route: '/insight'));
+                  break;
+                case 3:
+                  unawaited(_handleLeaveRequest(route: '/history'));
+                  break;
+                case 4:
+                  unawaited(_handleLeaveRequest(route: '/profile'));
+                  break;
+              }
+            },
+          ),
         ),
       ),
     );
@@ -1843,7 +2189,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     return active.isNotEmpty;
   }
 
-  String get _draftTitle => _selectedSubcategory ?? _selectedCategory ?? 'Decision';
+  String get _draftTitle =>
+      (_savedTitle != null && _savedTitle!.trim().isNotEmpty)
+      ? _savedTitle!
+      : (_selectedSubcategory ?? _selectedCategory ?? 'Decision');
 
   String get _draftStepName {
     if (_selectedCategory == null) return 'Step 1: Choose Category';
@@ -1900,6 +2249,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     try {
       final repository = context.read<DashboardRepository>();
       await repository.saveDraft(
+        draftId: _draftId,
         category: category,
         subcategory: _selectedSubcategory,
         title: _draftTitle,
@@ -1916,7 +2266,18 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
   void _navigateAway(String? route) {
     if (route != null) {
-      Navigator.of(context).pushReplacementNamed(route);
+      final navigator = Navigator.of(context);
+      // Return to an existing page when it is already in the stack. Pushing a
+      // second Dashboard would keep the old one alive below it.
+      var found = false;
+      navigator.popUntil((r) {
+        if (r.settings.name == route) {
+          found = true;
+          return true;
+        }
+        return r.isFirst;
+      });
+      if (!found) navigator.pushReplacementNamed(route);
       return;
     }
     setState(() => _allowPop = true);
@@ -1934,43 +2295,34 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   }
 
   Widget _buildCategoryCards() {
-    return Row(
-      children: _categoryIcons.entries.map((entry) {
-        final isSelected = _selectedCategory == entry.key;
-        return Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: _CategoryCard(
-              label: entry.key,
-              iconAsset: entry.value,
-              isSelected: isSelected,
-              onTap: () => _selectCategory(entry.key),
+    return GuidedTourTarget(
+      id: GuidedTourKeys.categorySection,
+      child: Row(
+        children: _categoryIcons.entries.map((entry) {
+          final isSelected = _selectedCategory == entry.key;
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: _CategoryCard(
+                label: entry.key,
+                iconAsset: entry.value,
+                isSelected: isSelected,
+                onTap: () => _selectCategory(entry.key),
+              ),
             ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  Widget _buildSubcategoryChips() {
-    final subcategories = _subcategories[_selectedCategory] ?? [];
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: subcategories.map((sub) {
-        final isSelected = _selectedSubcategory == sub;
-        return _SubcategoryChip(
-          label: sub,
-          isSelected: isSelected,
-          onTap: () => _selectSubcategory(sub),
-        );
-      }).toList(),
+          );
+        }).toList(),
+      ),
     );
   }
 
   /// Shows the specification panel of [option] and scrolls down to it.
   void _showOptionDetail(String option) {
-    setState(() => _detailOption = option);
+    setState(() {
+      _detailOption = option;
+      _selectedVariantSize = null;
+      _selectedVariantColor = null;
+    });
     // Ambil ulang detail + harga setiap panel dibuka. Dengan begitu hasil sync
     // official store langsung terlihat, tanpa menunggu TTL atau menekan refresh.
     final subcategory = _selectedSubcategory;
@@ -2165,12 +2517,12 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   Widget _buildOptionDetail(String option) {
     final item = _catalogItemFor(option);
 
-    final specifications = <String>[];
+    final rawSpecifications = <String>[];
     if (item != null && (item.spesifikasi ?? '').trim().isNotEmpty) {
       for (final part in item.spesifikasi!.split(RegExp(r'[;\n]'))) {
         final text = part.trim();
         if (text.isNotEmpty && text.toLowerCase() != 'n/a') {
-          specifications.add(text);
+          rawSpecifications.add(text);
         }
       }
     }
@@ -2192,6 +2544,28 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         }
         attributes.add(MapEntry(_attributeLabel(key), value));
       }
+    }
+
+    // `catalog_options.spesifikasi` is built from the same values as
+    // `catalog_options.atribut`, so keep only specification lines that the
+    // attribute table does not show yet. Price and rating have their own
+    // badges, so they are skipped here as well.
+    final shownLabels = <String>{
+      for (final attribute in attributes) _labelKey(attribute.key),
+      'price',
+      'harga',
+      'rating',
+    };
+    final specifications = <String>[];
+    for (final specification in rawSpecifications) {
+      final separator = specification.indexOf(':');
+      if (separator > 0 &&
+          shownLabels.contains(
+            _labelKey(specification.substring(0, separator)),
+          )) {
+        continue;
+      }
+      specifications.add(specification);
     }
 
     final hasCatalogData =
@@ -2391,10 +2765,42 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 ),
               ),
             ),
+          if (item != null &&
+              _selectedCategory == CatalogPresentation.education) ...[
+            _buildOptionDetailTitle('Program details'),
+            _buildDetailRows(
+              CatalogPresentation.educationDetailFields(
+                item,
+                _selectedSubcategory ?? '',
+                priceText: _formatCatalogPrice(item),
+              ),
+            ),
+          ],
+          if (item != null &&
+              _selectedCategory == CatalogPresentation.fashion) ...[
+            _buildOptionDetailTitle('Product details'),
+            _buildDetailRows(
+              CatalogPresentation.fashionDetailFields(
+                item,
+                priceText: _formatCatalogPrice(item),
+              ),
+            ),
+            _buildVariantSelector(item),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          _buildDetailActionRow(
+            option,
+            isAdded: _selectedOptions.contains(option),
+          ),
         ],
       ),
     );
   }
+
+  /// Lowercase label without punctuation, used to compare a specification
+  /// line with an attribute row.
+  String _labelKey(String label) =>
+      label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
   Widget _buildOptionDetailTitle(String title) => Padding(
     padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: 2),
@@ -2525,6 +2931,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         }
         _isLoadingCatalogOptions = false;
       });
+      _dropUnscorableCriteria(subcategory);
     } catch (error) {
       if (!mounted || _selectedSubcategory != subcategory) return;
       setState(() {
@@ -2537,10 +2944,28 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   String _attributeLabel(String key) {
     final text = key.trim().replaceAll(RegExp(r'[_-]+'), ' ');
     if (text.isEmpty) return text;
+    const acronyms = <String, String>{
+      'tdp': 'TDP',
+      'gpu': 'GPU',
+      'ram': 'RAM',
+      'vram': 'VRAM',
+      'cpu': 'CPU',
+      'sku': 'SKU',
+      'url': 'URL',
+      'ssd': 'SSD',
+      'hdd': 'HDD',
+      'os': 'OS',
+      'wifi': 'Wi-Fi',
+      'nfc': 'NFC',
+      'rgb': 'RGB',
+    };
     return text
         .split(' ')
         .where((word) => word.isNotEmpty)
-        .map((word) => word[0].toUpperCase() + word.substring(1))
+        .map((word) {
+          final acronym = acronyms[word.toLowerCase()];
+          return acronym ?? (word[0].toUpperCase() + word.substring(1));
+        })
         .join(' ');
   }
 
@@ -2560,6 +2985,1106 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     return currency.isEmpty ? amount : '$currency $amount';
   }
 
+  // ---------------------------------------------------------------------------
+  // Education / Fashion catalogue helpers
+  // ---------------------------------------------------------------------------
+
+  bool get _isEducationOrFashion =>
+      _selectedCategory == CatalogPresentation.education ||
+      _selectedCategory == CatalogPresentation.fashion;
+
+  Future<void> _loadSubcategoryCounts() async {
+    final repository = Provider.of<KatalogRepository?>(context, listen: false);
+    if (repository == null) return;
+    try {
+      final overview = await repository.getOverview();
+      if (!mounted) return;
+      setState(() {
+        _subcategoryCounts
+          ..clear()
+          ..addEntries(
+            overview.subcategories.map(
+              (sub) => MapEntry(sub.name, sub.optionCount),
+            ),
+          );
+      });
+    } catch (_) {
+      // Counts are optional; the cards still show without them.
+    }
+  }
+
+  String _priceTextFor(KatalogItem? item) {
+    if (item == null) return '';
+    if (item.harga != null) return _formatCatalogPrice(item);
+    return CatalogPresentation.rawPrice(item) ?? '';
+  }
+
+  String _fashionShortInfo(KatalogItem item) {
+    final parts = <String>[];
+    for (final value in [
+      CatalogPresentation.type(item),
+      CatalogPresentation.material(item),
+      CatalogPresentation.fit(item),
+    ]) {
+      if (value != null && !parts.contains(value)) parts.add(value);
+      if (parts.length == 2) break;
+    }
+    return parts.join(' • ');
+  }
+
+  bool _matchesSearchAndFilters(String option) {
+    final item = _catalogItemFor(option);
+    final query = _searchQuery;
+    if (query.isNotEmpty) {
+      final haystack = <String>[
+        option,
+        if (item != null) ...[
+          item.brand ?? '',
+          item.spesifikasi ?? '',
+          CatalogPresentation.provider(item) ?? '',
+          CatalogPresentation.type(item) ?? '',
+          CatalogPresentation.material(item) ?? '',
+        ] else
+          ...?_optionSpecs[option]?.values,
+      ].join(' ').toLowerCase();
+      if (!haystack.contains(query)) return false;
+    }
+    if (!_isEducationOrFashion) return true;
+    final isEducation = _selectedCategory == CatalogPresentation.education;
+    if (isEducation) {
+      final method = _activeFilters['method'];
+      if (method != null && method.isNotEmpty) {
+        if (item == null ||
+            CatalogPresentation.learningMethod(item) != method) {
+          return false;
+        }
+      }
+    } else {
+      for (final entry in _activeFilters.entries) {
+        if (entry.key == 'price_band' || entry.value.isEmpty) continue;
+        if (item == null) return false;
+        final values = CatalogPresentation.filterValues(item, entry.key);
+        if (!values.any(
+          (value) => value.toLowerCase() == entry.value.toLowerCase(),
+        )) {
+          return false;
+        }
+      }
+    }
+    final band = _activeFilters['price_band'];
+    if (band != null && band.isNotEmpty) {
+      final price = item?.harga;
+      if (price == null) return false;
+      switch (band) {
+        case 'under_1m':
+          if (price >= 1000000) return false;
+        case '1m_5m':
+          if (price < 1000000 || price > 5000000) return false;
+        case 'over_5m':
+          if (price <= 5000000) return false;
+      }
+    }
+    return true;
+  }
+
+  List<String> get _filteredOptions {
+    final base = _availableOptions;
+    if (!_isEducationOrFashion) return base;
+    final filtered = base.where(_matchesSearchAndFilters).toList();
+    double priceOf(String option) =>
+        _catalogItemFor(option)?.harga ?? double.infinity;
+    int byName(String a, String b) =>
+        a.toLowerCase().compareTo(b.toLowerCase());
+    switch (_sortBy) {
+      case 'name':
+        filtered.sort(byName);
+      case 'price_asc':
+        filtered.sort((a, b) {
+          final pa = priceOf(a);
+          final pb = priceOf(b);
+          if (pa == pb) return byName(a, b);
+          return pa.compareTo(pb);
+        });
+      case 'price_desc':
+        filtered.sort((a, b) {
+          final pa = priceOf(a);
+          final pb = priceOf(b);
+          if (pa == pb) return byName(a, b);
+          if (pa == double.infinity) return 1;
+          if (pb == double.infinity) return -1;
+          return pb.compareTo(pa);
+        });
+    }
+    return filtered;
+  }
+
+  bool get _hasActiveCatalogFilters =>
+      _searchQuery.isNotEmpty ||
+      _sortBy != null ||
+      _activeFilters.values.any((value) => value.isNotEmpty);
+
+  void _resetCatalogFilters() {
+    setState(() {
+      _searchQuery = '';
+      _searchController.clear();
+      _sortBy = null;
+      _activeFilters.clear();
+    });
+  }
+
+  List<String> _fashionFilterKeys() {
+    final subcategory = _selectedSubcategory;
+    final allowed =
+        CatalogPresentation.fashionFiltersBySubcategory[subcategory] ??
+        const <String>[];
+    final items = _availableOptions
+        .map(_catalogItemFor)
+        .whereType<KatalogItem>()
+        .toList();
+    bool has(String key) => items.any(
+      (item) => CatalogPresentation.filterValues(item, key).isNotEmpty,
+    );
+    return [
+      if (has('gender')) 'gender',
+      for (final key in allowed)
+        if (has(key)) key,
+    ];
+  }
+
+  List<String> _filterValuesFor(String key) {
+    final values = <String>{};
+    for (final option in _availableOptions) {
+      final item = _catalogItemFor(option);
+      if (item == null) continue;
+      values.addAll(CatalogPresentation.filterValues(item, key));
+    }
+    return values.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  List<String> _learningMethodValues() {
+    final values = <String>{};
+    for (final option in _availableOptions) {
+      final item = _catalogItemFor(option);
+      if (item == null) continue;
+      final method = CatalogPresentation.learningMethod(item);
+      if (method != null) values.add(method);
+    }
+    const order = ['Online', 'Offline', 'Hybrid'];
+    final list = order.where(values.contains).toList();
+    for (final value in values) {
+      if (!list.contains(value)) list.add(value);
+    }
+    return list;
+  }
+
+  bool get _hasPriceData => _availableOptions
+      .map(_catalogItemFor)
+      .whereType<KatalogItem>()
+      .any((item) => item.harga != null);
+
+  void _addSingleOption(String option) {
+    if (_selectedOptions.contains(option)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$option is already in your comparison list.')),
+      );
+      return;
+    }
+    if (_selectedOptions.length >= _maxOptions) {
+      unawaited(_showOptionLimitDialog(_maxOptions));
+      return;
+    }
+    setState(() => _tappedOptions.remove(option));
+    _addOptions([option]);
+    if (_selectedOptions.contains(option)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$option added to your comparison list.'),
+          backgroundColor: AppColors.success80,
+        ),
+      );
+    }
+  }
+
+  void _scrollToOptionsList() {
+    setState(() => _detailOption = null);
+    if (_catalogOptionsScrollController.hasClients) {
+      _catalogOptionsScrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final optionsContext = _optionsListKey.currentContext;
+      if (optionsContext == null) return;
+      Scrollable.ensureVisible(
+        optionsContext,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+        alignment: 0.05,
+      );
+    });
+  }
+
+  IconData _subcategoryIcon(String? subcategory) {
+    return switch (subcategory) {
+      'Course' => Icons.menu_book_rounded,
+      'Certification' => Icons.verified_rounded,
+      'Bootcamp' => Icons.rocket_launch_rounded,
+      'University' => Icons.account_balance_rounded,
+      'Training Program' => Icons.school_rounded,
+      'Dress' => Icons.checkroom_rounded,
+      'Shoes' => Icons.directions_walk_rounded,
+      'Accessories' => Icons.watch_rounded,
+      'Bags' => Icons.shopping_bag_rounded,
+      'Jewelry' => Icons.diamond_rounded,
+      'Outerwear' => Icons.ac_unit_rounded,
+      'Upperwear' => Icons.dry_cleaning_rounded,
+      'Lowerwear' => Icons.accessibility_new_rounded,
+      'Laptop' => Icons.laptop_mac_rounded,
+      'Smartphone' => Icons.smartphone_rounded,
+      'Tablet' => Icons.tablet_mac_rounded,
+      'Monitor' => Icons.monitor_rounded,
+      'Gaming PC' => Icons.sports_esports_rounded,
+      'Processor' => Icons.memory_rounded,
+      'Graphics Card' => Icons.developer_board_rounded,
+      _ => Icons.category_rounded,
+    };
+  }
+
+  Color get _catalogAccent => _selectedCategory == CatalogPresentation.education
+      ? AppColors.primary88
+      : _selectedCategory == CatalogPresentation.fashion
+      ? AppColors.primaryDark
+      : AppColors.categoryTechnology;
+
+  String get _categoryIconAsset =>
+      _selectedCategory == CatalogPresentation.education
+      ? 'assets/icons/education.png'
+      : 'assets/icons/fashion.png';
+
+  Widget _buildSubcategoryCards() {
+    final subcategories = _subcategories[_selectedCategory] ?? const <String>[];
+    final isEducation = _selectedCategory == CatalogPresentation.education;
+    final isFashion = _selectedCategory == CatalogPresentation.fashion;
+    final accent = _catalogAccent;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= 900
+            ? 4
+            : width >= 600
+            ? 3
+            : 2;
+        const spacing = AppSpacing.md;
+        final cardWidth = (width - spacing * (columns - 1)) / columns;
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: subcategories.map((sub) {
+            final isSelected = _selectedSubcategory == sub;
+            final count = _subcategoryCounts[sub];
+            final description =
+                CatalogPresentation.subcategoryDescriptions[sub];
+            final unit = isEducation
+                ? (count == 1 ? 'program' : 'programs')
+                : (count == 1 ? 'product' : 'products');
+            return SizedBox(
+              width: cardWidth,
+              height: 200,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: Key('subcategory-card-$sub'),
+                  onTap: () => _selectSubcategory(sub),
+                  borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+                  child: Container(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? accent.withValues(alpha: 0.14)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(
+                        AppSpacing.cardRadius,
+                      ),
+                      border: Border.all(
+                        color: isSelected ? accent : AppColors.border,
+                        width: isSelected ? 1.6 : 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.shadowLight,
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: isEducation || isFashion
+                                  ? Image.asset(
+                                      _categoryIconAsset,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, _, _) => Icon(
+                                        _subcategoryIcon(sub),
+                                        color: accent,
+                                        size: 24,
+                                      ),
+                                    )
+                                  : Icon(
+                                      _subcategoryIcon(sub),
+                                      color: accent,
+                                      size: 24,
+                                    ),
+                            ),
+                            const Spacer(),
+                            if (isSelected)
+                              Icon(
+                                Icons.check_circle_rounded,
+                                color: accent,
+                                size: 20,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          sub,
+                          style: AppTypography.smallSemibold.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (description != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              description,
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                                fontSize: 11,
+                              ),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        const Spacer(),
+                        if (count != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              '$count $unit',
+                              style: AppTypography.small.copyWith(
+                                color: accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  Widget _catalogDropdown({
+    required Key key,
+    required String value,
+    required Map<String, String> options,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          key: key,
+          value: options.containsKey(value) ? value : options.keys.first,
+          isExpanded: true,
+          isDense: true,
+          borderRadius: BorderRadius.circular(12),
+          style: AppTypography.small.copyWith(color: AppColors.textPrimary),
+          items: options.entries
+              .map(
+                (entry) => DropdownMenuItem<String>(
+                  value: entry.key,
+                  child: Text(entry.value, overflow: TextOverflow.ellipsis),
+                ),
+              )
+              .toList(),
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCatalogFilters() {
+    final isEducation = _selectedCategory == CatalogPresentation.education;
+    final methods = isEducation ? _learningMethodValues() : const <String>[];
+    final filterKeys = isEducation ? const <String>[] : _fashionFilterKeys();
+    const sortOptions = {
+      'default': 'Sort: Default',
+      'name': 'Name (A–Z)',
+      'price_asc': 'Price: Low to High',
+      'price_desc': 'Price: High to Low',
+    };
+    const priceOptions = {
+      '': 'Price: Any',
+      'under_1m': 'Price: < Rp 1 jt',
+      '1m_5m': 'Price: Rp 1 – 5 jt',
+      'over_5m': 'Price: > Rp 5 jt',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.tune_rounded,
+              size: 16,
+              color: AppColors.textPurple,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'Filter & Sort',
+              style: AppTypography.smallSemibold.copyWith(
+                color: AppColors.textPurple,
+              ),
+            ),
+            const Spacer(),
+            if (_hasActiveCatalogFilters)
+              TextButton(
+                key: const Key('reset-catalog-filters'),
+                onPressed: _resetCatalogFilters,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('Reset'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            SizedBox(
+              width: 190,
+              child: _catalogDropdown(
+                key: const Key('catalog-sort'),
+                value: _sortBy ?? 'default',
+                options: sortOptions,
+                onChanged: (value) =>
+                    setState(() => _sortBy = value == 'default' ? null : value),
+              ),
+            ),
+            if (isEducation && methods.isNotEmpty)
+              SizedBox(
+                width: 190,
+                child: _catalogDropdown(
+                  key: const Key('catalog-filter-method'),
+                  value: _activeFilters['method'] ?? '',
+                  options: {
+                    '': 'Learning method: Any',
+                    for (final method in methods) method: method,
+                  },
+                  onChanged: (value) => setState(() {
+                    if (value == null || value.isEmpty) {
+                      _activeFilters.remove('method');
+                    } else {
+                      _activeFilters['method'] = value;
+                    }
+                  }),
+                ),
+              ),
+            if (_hasPriceData)
+              SizedBox(
+                width: 190,
+                child: _catalogDropdown(
+                  key: const Key('catalog-filter-price'),
+                  value: _activeFilters['price_band'] ?? '',
+                  options: priceOptions,
+                  onChanged: (value) => setState(() {
+                    if (value == null || value.isEmpty) {
+                      _activeFilters.remove('price_band');
+                    } else {
+                      _activeFilters['price_band'] = value;
+                    }
+                  }),
+                ),
+              ),
+            for (final key in filterKeys)
+              SizedBox(
+                width: 190,
+                child: _catalogDropdown(
+                  key: Key('catalog-filter-$key'),
+                  value: _activeFilters[key] ?? '',
+                  options: {
+                    '': '${CatalogPresentation.filterLabels[key] ?? key}: Any',
+                    for (final value in _filterValuesFor(key)) value: value,
+                  },
+                  onChanged: (value) => setState(() {
+                    if (value == null || value.isEmpty) {
+                      _activeFilters.remove(key);
+                    } else {
+                      _activeFilters[key] = value;
+                    }
+                  }),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRichOptionCard(String option, bool isAdded, bool isTapped) {
+    final item = _catalogItemFor(option);
+    final isEducation = _selectedCategory == CatalogPresentation.education;
+    final accent = _catalogAccent;
+    final priceText = _priceTextFor(item);
+    String subtitle;
+    String details;
+    if (isEducation) {
+      final provider = item == null ? null : CatalogPresentation.provider(item);
+      final duration = item == null
+          ? null
+          : CatalogPresentation.attr(item, const ['duration', 'validity']);
+      final method = item == null
+          ? null
+          : CatalogPresentation.learningMethod(item);
+      subtitle = [
+        provider,
+        priceText,
+      ].where((value) => value != null && value.isNotEmpty).join(' • ');
+      details = [
+        duration,
+        method,
+      ].where((value) => value != null && value.isNotEmpty).join(' • ');
+    } else {
+      final brand = item == null ? null : CatalogPresentation.brand(item);
+      final gender = item == null ? null : CatalogPresentation.gender(item);
+      final shortInfo = item == null ? '' : _fashionShortInfo(item);
+      subtitle = [
+        brand,
+        priceText,
+      ].where((value) => value != null && value.isNotEmpty).join(' • ');
+      details = [
+        gender,
+        shortInfo,
+      ].where((value) => value != null && value.isNotEmpty).join(' • ');
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () {
+                if (_detailOption == option) {
+                  _hideOptionDetail(option);
+                  return;
+                }
+                if (!isAdded && !isTapped) _toggleTapOption(option);
+                _showOptionDetail(option);
+              },
+              borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+              child: Container(
+                padding: const EdgeInsets.all(AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: isAdded
+                      ? AppColors.primary20
+                      : (isTapped
+                            ? AppColors.primary88.withValues(alpha: 0.1)
+                            : Colors.white),
+                  borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                  border: Border.all(
+                    color: isAdded || isTapped
+                        ? AppColors.primary88
+                        : AppColors.border,
+                    width: isAdded || isTapped ? 1.5 : 1,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        _subcategoryIcon(_selectedSubcategory),
+                        color: accent,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            option,
+                            style: AppTypography.body.copyWith(
+                              color: isAdded
+                                  ? AppColors.primary88
+                                  : AppColors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (subtitle.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(
+                                subtitle,
+                                style: AppTypography.small.copyWith(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 11,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          if (details.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Text(
+                                details,
+                                style: AppTypography.small.copyWith(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 11,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (isAdded)
+                      const Icon(
+                        Icons.check_circle,
+                        color: AppColors.primary88,
+                        size: 20,
+                      )
+                    else if (isTapped)
+                      const Icon(
+                        Icons.radio_button_checked,
+                        color: AppColors.primary88,
+                        size: 20,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (_detailOption == option) _buildOptionDetail(option),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRows(List<MapEntry<String, String>> rows) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: rows
+          .map(
+            (row) => Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 132,
+                    child: Text(
+                      row.key,
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      row.value,
+                      style: AppTypography.smallSemibold.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  Widget _buildVariantSelector(KatalogItem item) {
+    final sizes = CatalogPresentation.sizes(item);
+    final colors = CatalogPresentation.colors(item);
+    Widget chips(
+      List<String> values,
+      String? selected,
+      ValueChanged<String> onTap,
+      String prefix,
+    ) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: values.map((value) {
+          final isSelected = selected == value;
+          return ChoiceChip(
+            key: Key('variant-$prefix-$value'),
+            label: Text(
+              value,
+              style: AppTypography.small.copyWith(
+                color: isSelected ? Colors.white : AppColors.textPrimary,
+                fontSize: 11,
+              ),
+            ),
+            selected: isSelected,
+            onSelected: (_) => onTap(value),
+            selectedColor: AppColors.primary88,
+            backgroundColor: Colors.white,
+            side: BorderSide(
+              color: isSelected ? AppColors.primary88 : AppColors.border,
+            ),
+          );
+        }).toList(),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildOptionDetailTitle('Available variants'),
+        if (sizes.isEmpty && colors.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              'No size or color variants are recorded for this product.',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          )
+        else ...[
+          if (sizes.isNotEmpty) ...[
+            Text(
+              'Size',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            chips(
+              sizes,
+              _selectedVariantSize,
+              (value) => setState(
+                () => _selectedVariantSize = _selectedVariantSize == value
+                    ? null
+                    : value,
+              ),
+              'size',
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (colors.isNotEmpty) ...[
+            Text(
+              'Color',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            chips(
+              colors,
+              _selectedVariantColor,
+              (value) => setState(
+                () => _selectedVariantColor = _selectedVariantColor == value
+                    ? null
+                    : value,
+              ),
+              'color',
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            'Size and color are variants of this product. The product stays one '
+            'alternative.',
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildDetailActionRow(String option, {required bool isAdded}) {
+    if (isAdded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.check_circle,
+                color: AppColors.success80,
+                size: 18,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Added to comparison',
+                  style: AppTypography.smallSemibold.copyWith(
+                    color: AppColors.success80,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            key: const Key('select-another-option'),
+            onPressed: _scrollToOptionsList,
+            icon: const Icon(Icons.list_alt_rounded, size: 18),
+            label: const Text('Select another option'),
+          ),
+        ],
+      );
+    }
+    return SizedBox(
+      width: double.infinity,
+      height: 46,
+      child: FilledButton.icon(
+        key: const Key('add-option-from-detail'),
+        onPressed: () => _addSingleOption(option),
+        icon: const Icon(Icons.add_circle_outline, size: 18),
+        label: const Text('Add Option'),
+      ),
+    );
+  }
+
+  /// Bounds the options list for every category and scrolls it inside the
+  /// section, so the page keeps its normal length when a subcategory has many
+  /// options.
+  Widget _buildScrollableOptionsList() {
+    final maxHeight = (MediaQuery.sizeOf(context).height * 0.55).clamp(
+      280.0,
+      460.0,
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Scrollbar(
+        controller: _catalogOptionsScrollController,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          key: const Key('catalog-options-scroll'),
+          controller: _catalogOptionsScrollController,
+          padding: const EdgeInsets.only(right: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _filteredOptions.map((option) {
+              final isAdded = _selectedOptions.contains(option);
+              final isTapped = _tappedOptions.contains(option);
+              if (_isEducationOrFashion) {
+                return _buildRichOptionCard(option, isAdded, isTapped);
+              }
+              return _buildLegacyOptionCard(option, isAdded, isTapped);
+            }).toList(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Option card used by Technology (curated option list).
+  Widget _buildLegacyOptionCard(String option, bool isAdded, bool isTapped) {
+    final specSummary = _optionSummaryFor(option);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () {
+                // Tapping an opened option unchecks it and hides the
+                // detail panel; tapping again shows it.
+                if (_detailOption == option) {
+                  _hideOptionDetail(option);
+                  return;
+                }
+                if (!isAdded && !isTapped) _toggleTapOption(option);
+                _showOptionDetail(option);
+              },
+              borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                decoration: BoxDecoration(
+                  color: isAdded
+                      ? AppColors.primary20
+                      : (isTapped
+                            ? AppColors.primary88.withValues(alpha: 0.1)
+                            : Colors.transparent),
+                  borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                  border: Border.all(
+                    color: isAdded
+                        ? AppColors.primary88
+                        : (isTapped ? AppColors.primary88 : AppColors.border),
+                    width: isAdded || isTapped ? 1.5 : 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            option,
+                            style: AppTypography.body.copyWith(
+                              color: isAdded
+                                  ? AppColors.primary88
+                                  : AppColors.textPrimary,
+                              fontWeight: isAdded
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (isAdded)
+                          const Icon(
+                            Icons.check_circle,
+                            color: AppColors.primary88,
+                            size: 20,
+                          )
+                        else if (isTapped)
+                          const Icon(
+                            Icons.radio_button_checked,
+                            color: AppColors.primary88,
+                            size: 20,
+                          ),
+                      ],
+                    ),
+                    if (specSummary != null && specSummary.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.info_outline,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                specSummary,
+                                style: AppTypography.small.copyWith(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 11,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (_detailOption == option) _buildOptionDetail(option),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyCatalogState() {
+    final hasCatalogOptions = _availableOptions.isNotEmpty;
+    final accent = _catalogAccent;
+    return Container(
+      key: const Key('catalog-empty-state'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xl,
+      ),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            hasCatalogOptions
+                ? Icons.search_off_rounded
+                : Icons.inventory_2_outlined,
+            color: accent,
+            size: 34,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            hasCatalogOptions
+                ? 'No alternatives match your search or filters.'
+                : 'No alternatives are available for this subcategory yet.',
+            textAlign: TextAlign.center,
+            style: AppTypography.small.copyWith(color: AppColors.textSecondary),
+          ),
+          if (hasCatalogOptions && _hasActiveCatalogFilters) ...[
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: _resetCatalogFilters,
+              child: const Text('Reset filters'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   void _toggleTapOption(String option) {
     setState(() {
       if (_tappedOptions.contains(option)) {
@@ -2568,14 +4093,6 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         _tappedOptions.add(option);
       }
     });
-  }
-
-  void _addTappedOptions() {
-    final tappedOptions = List<String>.of(_tappedOptions);
-    setState(() {
-      _tappedOptions.clear();
-    });
-    _addOptions(tappedOptions);
   }
 
   void _showAddCriteriaDialog() {
@@ -2628,6 +4145,32 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   dialogContext,
                   (saving) => setDialogState(() => isSaving = saving),
                 ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _newCriteriaController,
+                builder: (context, value, _) {
+                  final name = value.text.trim();
+                  if (name.isEmpty) {
+                    return Text(
+                      'The app sets the direction automatically from the '
+                      'criterion name. You do not need to choose.',
+                      style: AppTypography.small.copyWith(
+                        color: AppColors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    );
+                  }
+                  final classification = CriterionClassifier.classify(name);
+                  return Text(
+                    '$name · ${classification.directionLabel}. '
+                    '${classification.explanation}',
+                    style: AppTypography.small.copyWith(
+                      color: AppColors.textPrimary,
+                      fontSize: 11,
+                    ),
+                  );
+                },
               ),
             ],
           ),
@@ -2760,184 +4303,56 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
             style: AppTypography.small.copyWith(color: AppColors.textSecondary),
           ),
           const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: 'Search for options',
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      size: 20,
-                      color: AppColors.textTertiary,
+          TextField(
+            key: _optionsListKey,
+            controller: _searchController,
+            onChanged: (value) =>
+                setState(() => _searchQuery = value.trim().toLowerCase()),
+            decoration: InputDecoration(
+              hintText: 'Search for options',
+              suffixIcon: _searchQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      key: const Key('clear-catalog-search'),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => setState(() {
+                        _searchQuery = '';
+                        _searchController.clear();
+                      }),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                      borderSide: const BorderSide(color: AppColors.primary88),
-                    ),
-                  ),
-                ),
+              prefixIcon: const Icon(
+                Icons.search,
+                size: 20,
+                color: AppColors.textTertiary,
               ),
-              const SizedBox(width: AppSpacing.sm),
-              SizedBox(
-                height: 44,
-                child: OutlinedButton(
-                  key: const Key('add-selected-options'),
-                  onPressed: _tappedOptions.isEmpty ? null : _addTappedOptions,
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.add,
-                    size: 20,
-                    color: AppColors.textPurple,
-                  ),
-                ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
               ),
-            ],
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                borderSide: const BorderSide(color: AppColors.border),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.inputRadius),
+                borderSide: const BorderSide(color: AppColors.primary88),
+              ),
+            ),
           ),
+          if (_isEducationOrFashion) ...[
+            const SizedBox(height: AppSpacing.md),
+            _buildCatalogFilters(),
+          ],
           const SizedBox(height: AppSpacing.md),
 
-          // Available options list - tap to select, then click + to add
-          ..._availableOptions.map((option) {
-            final isAdded = _selectedOptions.contains(option);
-            final isTapped = _tappedOptions.contains(option);
-            final specSummary = _optionSummaryFor(option);
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () {
-                        // Tapping an opened option unchecks it and hides the
-                        // detail panel; tapping again shows it.
-                        if (_detailOption == option) {
-                          _hideOptionDetail(option);
-                          return;
-                        }
-                        if (!isAdded && !isTapped) _toggleTapOption(option);
-                        _showOptionDetail(option);
-                      },
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.inputRadius,
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.sm,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isAdded
-                              ? AppColors.primary20
-                              : (isTapped
-                                    ? AppColors.primary88.withValues(alpha: 0.1)
-                                    : Colors.transparent),
-                          borderRadius: BorderRadius.circular(
-                            AppSpacing.inputRadius,
-                          ),
-                          border: Border.all(
-                            color: isAdded
-                                ? AppColors.primary88
-                                : (isTapped
-                                      ? AppColors.primary88
-                                      : AppColors.border),
-                            width: isAdded || isTapped ? 1.5 : 1,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    option,
-                                    style: AppTypography.body.copyWith(
-                                      color: isAdded
-                                          ? AppColors.primary88
-                                          : AppColors.textPrimary,
-                                      fontWeight: isAdded
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                if (isAdded)
-                                  const Icon(
-                                    Icons.check_circle,
-                                    color: AppColors.primary88,
-                                    size: 20,
-                                  )
-                                else if (isTapped)
-                                  const Icon(
-                                    Icons.radio_button_checked,
-                                    color: AppColors.primary88,
-                                    size: 20,
-                                  ),
-                              ],
-                            ),
-                            if (specSummary != null && specSummary.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.info_outline,
-                                      size: 14,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        specSummary,
-                                        style: AppTypography.small.copyWith(
-                                          color: AppColors.textSecondary,
-                                          fontSize: 11,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                        maxLines: 1,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_detailOption == option) _buildOptionDetail(option),
-                ],
-              ),
-            );
-          }),
+          if (_filteredOptions.isEmpty) _buildEmptyCatalogState(),
+
+          if (_filteredOptions.isNotEmpty) _buildScrollableOptionsList(),
+          const SizedBox(height: AppSpacing.lg),
 
           // Manual option input (option not found in catalog)
           Text(
@@ -3273,10 +4688,18 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     return Column(
       children: [
         ..._selectedCriteria.entries.map((entry) {
+          final classification = CriterionClassifier.classify(entry.key);
           return CheckboxListTile(
             value: entry.value,
             onChanged: (value) => _toggleCriteria(entry.key),
             title: Text(entry.key, style: AppTypography.body),
+            subtitle: Text(
+              classification.directionLabel,
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+              ),
+            ),
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
             dense: true,
@@ -3700,57 +5123,6 @@ class _CategoryCard extends StatelessWidget {
   }
 }
 
-/// Subcategory Chip Widget
-class _SubcategoryChip extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _SubcategoryChip({
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: isSelected ? _getColor(label) : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? Colors.transparent : AppColors.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.small.copyWith(
-            color: isSelected ? Colors.white : AppColors.textPrimary,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Color _getColor(String label) {
-    final colors = [
-      AppColors.primary88,
-      AppColors.categoryEducation,
-      AppColors.secondary80,
-      AppColors.info80,
-      AppColors.categoryTechnology,
-    ];
-    return colors[label.hashCode % colors.length];
-  }
-}
-
 class _DecisionReviewDialog extends StatelessWidget {
   const _DecisionReviewDialog({
     required this.category,
@@ -3963,7 +5335,9 @@ class _ReviewSection extends StatelessWidget {
 }
 
 class _ProcessingDecisionDialog extends StatefulWidget {
-  const _ProcessingDecisionDialog();
+  const _ProcessingDecisionDialog({required this.calculate});
+
+  final Future<SawComputation> Function() calculate;
 
   @override
   State<_ProcessingDecisionDialog> createState() =>
@@ -3973,27 +5347,51 @@ class _ProcessingDecisionDialog extends StatefulWidget {
 class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
   static const _steps = [
     'Reviewing alternative data',
-    'Determining criteria weights',
-    'Performing normalization',
+    'Applying priority weights',
+    'Normalizing with max-min',
     'Calculating final scores',
   ];
 
+  /// Perhitungan asli biasanya selesai < 1 detik. Waktu tampil minimum dibuat
+  /// ~4 detik agar setiap langkah SAW terbaca, tetap di bawah batas 7 detik.
+  static const _minimumVisible = Duration(milliseconds: 4000);
+
   Timer? _timer;
   int _completedSteps = 0;
+  SawComputation? _result;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(milliseconds: 850), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
+      if (!mounted || _result != null || _error != null) return;
       setState(() {
-        _completedSteps++;
-        if (_completedSteps == _steps.length) timer.cancel();
+        if (_completedSteps < _steps.length - 1) _completedSteps++;
       });
     });
+    unawaited(_run());
+  }
+
+  Future<void> _run() async {
+    final startedAt = DateTime.now();
+    try {
+      final result = await widget.calculate();
+      final elapsed = DateTime.now().difference(startedAt);
+      if (elapsed < _minimumVisible) {
+        await Future<void>.delayed(_minimumVisible - elapsed);
+      }
+      if (!mounted) return;
+      _timer?.cancel();
+      setState(() {
+        _completedSteps = _steps.length;
+        _result = result;
+      });
+    } catch (error) {
+      _timer?.cancel();
+      if (!mounted) return;
+      setState(() => _error = error.toString());
+    }
   }
 
   @override
@@ -4004,7 +5402,8 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isComplete = _completedSteps == _steps.length;
+    final isComplete = _result != null;
+    final hasError = _error != null;
 
     return Dialog(
       backgroundColor: Colors.white,
@@ -4021,14 +5420,14 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
                 alignment: Alignment.centerRight,
                 child: IconButton(
                   tooltip: 'Close',
-                  onPressed: () => Navigator.of(context).pop(false),
+                  onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close, color: AppColors.textPurple),
                 ),
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (!isComplete)
+                  if (!isComplete && !hasError)
                     const Padding(
                       padding: EdgeInsets.only(right: 8),
                       child: SizedBox(
@@ -4041,16 +5440,18 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
                       ),
                     )
                   else
-                    const Padding(
-                      padding: EdgeInsets.only(right: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
                       child: Icon(
-                        Icons.check_circle,
-                        color: AppColors.success80,
+                        hasError ? Icons.error_outline : Icons.check_circle,
+                        color: hasError
+                            ? AppColors.error80
+                            : AppColors.success80,
                         size: 21,
                       ),
                     ),
                   Text(
-                    'Processing Decisions',
+                    hasError ? 'Calculation Failed' : 'Processing Decisions',
                     style: AppTypography.sectionInnerTitle.copyWith(
                       color: AppColors.textPurple,
                     ),
@@ -4059,7 +5460,11 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'MyChoice is comparing options based on your priorities.',
+                hasError
+                    ? _error!
+                    : 'MyChoice is scoring your options with SAW. The '
+                          'Decision Results button appears when every step is '
+                          'done.',
                 textAlign: TextAlign.center,
                 style: AppTypography.small.copyWith(
                   color: AppColors.textSecondary,
@@ -4069,10 +5474,10 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(20),
                 child: LinearProgressIndicator(
-                  value: _completedSteps / _steps.length,
+                  value: hasError ? 1 : _completedSteps / _steps.length,
                   minHeight: 12,
                   backgroundColor: AppColors.primary20,
-                  color: AppColors.primary88,
+                  color: hasError ? AppColors.error80 : AppColors.primary88,
                 ),
               ),
               const SizedBox(height: 22),
@@ -4105,8 +5510,18 @@ class _ProcessingDecisionDialogState extends State<_ProcessingDecisionDialog> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
+                    onPressed: () => Navigator.of(context).pop(_result),
                     child: const Text('Decision Results'),
+                  ),
+                ),
+              ],
+              if (hasError) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
                   ),
                 ),
               ],
