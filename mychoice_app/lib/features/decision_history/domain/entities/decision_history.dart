@@ -14,6 +14,7 @@ class DecisionHistory {
     required this.updatedAt,
     this.rating = 0,
     this.review,
+    this.resultPayload = const {},
   });
 
   final String id;
@@ -29,6 +30,10 @@ class DecisionHistory {
   final DateTime updatedAt;
   final int rating; // 0 = belum diberi rating, 1-5 = bintang dari user
   final String? review; // ulasan teks dari user
+
+  /// Hasil keputusan asli yang disimpan bersama riwayat (alternatif, kriteria,
+  /// bobot, matriks, peringkat). Kosong untuk riwayat lama.
+  final Map<String, dynamic> resultPayload;
 
   /// Status turunan berdasarkan apakah sudah diberi rating atau belum.
   String get status => rating > 0 ? 'Rated' : 'Decision Made';
@@ -48,6 +53,7 @@ class DecisionHistory {
     DateTime? updatedAt,
     int? rating,
     String? review,
+    Map<String, dynamic>? resultPayload,
   }) {
     return DecisionHistory(
       id: id ?? this.id,
@@ -63,6 +69,7 @@ class DecisionHistory {
       updatedAt: updatedAt ?? this.updatedAt,
       rating: rating ?? this.rating,
       review: review ?? this.review,
+      resultPayload: resultPayload ?? this.resultPayload,
     );
   }
 

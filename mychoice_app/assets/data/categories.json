@@ -111,6 +111,16 @@
           "id": "outerwear",
           "name": "Outerwear",
           "description": "Jackets and coats"
+        },
+        {
+          "id": "upperwear",
+          "name": "Upperwear",
+          "description": "T-shirts, shirts, tops, and other upper-body clothing."
+        },
+        {
+          "id": "lowerwear",
+          "name": "Lowerwear",
+          "description": "Trousers, jeans, shorts, and skirts."
         }
       ]
     }

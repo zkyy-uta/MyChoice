@@ -11,6 +11,9 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/decision_key.dart';
 import '../../../core/widgets/basic_daily_decision_limit_dialog.dart';
 import '../../../core/widgets/mobile_background.dart';
+import '../../../features/decision_history/domain/services/saved_decision_codec.dart';
+import '../../../features/guided_tour/guided_tour_controller.dart';
+import '../../../features/guided_tour/guided_tour_target.dart';
 import 'package:mychoice_app/features/decision_history/domain/entities/decision_history.dart';
 import 'package:mychoice_app/features/decision_history/presentation/providers/decision_history_provider.dart';
 import 'package:mychoice_app/features/keputusan/presentation/providers/keputusan_provider.dart';
@@ -61,6 +64,9 @@ class ResultScreen extends StatefulWidget {
     this.onWhatIf,
     this.onSave,
     this.onTabSelected,
+    this.fromHistory = false,
+    this.isTourDemo = false,
+    this.restoredAnalysisNote,
   });
 
   final String category;
@@ -94,6 +100,18 @@ class ResultScreen extends StatefulWidget {
   /// 0: Home, 1: Decision, 2: Insight, 3: History, 4: Profile.
   final ValueChanged<int>? onTabSelected;
 
+  /// True when the result is reopened from History. In this mode the saved
+  /// result is shown as-is and the screen never saves a duplicate record.
+  final bool fromHistory;
+
+  /// True when this result comes from the demo decision inside the onboarding
+  /// guide tour. Demo results are never saved, so they do not use the daily
+  /// decision quota and never appear in History or statistics.
+  final bool isTourDemo;
+
+  /// Original analysis text saved with the decision, when available.
+  final String? restoredAnalysisNote;
+
   @override
   State<ResultScreen> createState() => _ResultScreenState();
 }
@@ -117,14 +135,33 @@ class _ResultScreenState extends State<ResultScreen> {
     // terpakai bila set prioritas sudah punya teks tersimpan. Penjelasan
     // disiapkan ulang saat bahasa aplikasi berubah.
     final language = AppLanguageScope.of(context);
-    if (!_hasSawData || language == _explanationLanguage) return;
-    _explanationLanguage = language;
-    if (_explanationState.value.explanation == null) {
-      _explanationState.value = const DecisionExplanationState(loading: true);
+    final restoredNote = widget.restoredAnalysisNote?.trim();
+    if (widget.fromHistory && restoredNote != null && restoredNote.isNotEmpty) {
+      _explanationState.value = DecisionExplanationState(
+        explanation: DecisionExplanation(
+          text: restoredNote,
+          source: DecisionExplanationSource.prepared,
+        ),
+      );
+    } else if (_hasSawData && language != _explanationLanguage) {
+      _explanationLanguage = language;
+      if (_explanationState.value.explanation == null) {
+        _explanationState.value = const DecisionExplanationState(loading: true);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_prepareExplanation(language));
+      });
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_prepareExplanation(language));
+      try {
+        context.read<GuidedTourController>().onAction(
+          GuidedTourController.actionResultOpened,
+        );
+      } catch (_) {
+        // Tour is optional in isolated screens and tests.
+      }
     });
   }
 
@@ -201,8 +238,23 @@ class _ResultScreenState extends State<ResultScreen> {
     );
   }
 
+  void _showTourDemoMessage() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'This is a demo decision from the guide tour. It is not saved to '
+          'History, so your daily decision quota stays available.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _save() async {
     if (saving || saved) return;
+    if (widget.isTourDemo) {
+      _showTourDemoMessage();
+      return;
+    }
 
     final navigator = Navigator.of(context);
     final created = await _persistDecision();
@@ -254,6 +306,11 @@ class _ResultScreenState extends State<ResultScreen> {
     if (confirmed != true || !mounted) return;
 
     final navigator = Navigator.of(context);
+    if (widget.fromHistory || widget.isTourDemo) {
+      navigator.pop();
+      return;
+    }
+
     if (!saved) {
       final created = await _persistDecision();
       if (!mounted) return;
@@ -289,6 +346,25 @@ class _ResultScreenState extends State<ResultScreen> {
         ..sort((a, b) => b.score.compareTo(a.score));
       final top = sorted.isEmpty ? null : sorted.first;
 
+      // Simpan hasil asli agar bisa dibuka lagi dari History tanpa hitung ulang.
+      Map<String, dynamic>? resultPayload;
+      if (_hasSawData) {
+        resultPayload = SavedDecisionCodec.encode(
+          SavedDecisionData(
+            category: widget.category,
+            subcategory: widget.subcategory,
+            priorities: widget.priorities,
+            result: widget.sawResult!,
+            matrix: widget.matrix!,
+            criteriaMap: widget.criteriaMap!,
+            weights: widget.weights!,
+            excludedCriteria: widget.excludedCriteria,
+            decisionKey: _decisionKey,
+            analysisNote: _explanationState.value.explanation?.text,
+          ),
+        );
+      }
+
       // 1. Simpan ke decision_histories (untuk history screen)
       final created = await historyProvider.addHistory(
         category: widget.category,
@@ -298,6 +374,7 @@ class _ResultScreenState extends State<ResultScreen> {
         finalOption: top?.name,
         decisionDate: DateTime.now(),
         priorities: widget.priorities,
+        resultPayload: resultPayload,
       );
       if (!mounted) return null;
       if (created == null) {
@@ -424,7 +501,7 @@ class _ResultScreenState extends State<ResultScreen> {
         (sawScale ? score * 100 : score).toStringAsFixed(2);
 
     return PopScope(
-      canPop: _allowPop,
+      canPop: _allowPop || widget.fromHistory || saved || widget.isTourDemo,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         unawaited(_handleBack());
@@ -583,7 +660,9 @@ class _ResultScreenState extends State<ResultScreen> {
                           const SizedBox(height: 16),
                         ],
                         if (top != null) ...[
-                          Container(
+                          GuidedTourTarget(
+                            id: GuidedTourKeys.resultRanking,
+                            child: Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -640,6 +719,7 @@ class _ResultScreenState extends State<ResultScreen> {
                                   ),
                                 ),
                               ],
+                            ),
                             ),
                           ),
                           const SizedBox(height: 30),
@@ -716,7 +796,9 @@ class _ResultScreenState extends State<ResultScreen> {
                           ),
                         ),
                         const SizedBox(height: 17),
-                        Row(
+                        GuidedTourTarget(
+                          id: GuidedTourKeys.resultActions,
+                          child: Row(
                           children: [
                             Expanded(
                               child: _glassButton(
@@ -897,6 +979,7 @@ class _ResultScreenState extends State<ResultScreen> {
                               ),
                             ),
                           ],
+                          ),
                         ),
                         const SizedBox(height: 33),
                         Center(
@@ -910,7 +993,9 @@ class _ResultScreenState extends State<ResultScreen> {
                                     .withValues(alpha: 0.55),
                                 shape: const StadiumBorder(),
                               ),
-                              onPressed: (saving || saved || top == null)
+                              onPressed:
+                                  (saving || saved || top == null ||
+                                      widget.fromHistory)
                                   ? null
                                   : _save,
                               icon: saving
@@ -929,7 +1014,9 @@ class _ResultScreenState extends State<ResultScreen> {
                                       size: 18,
                                     ),
                               label: Text(
-                                saved ? 'Decision Saved' : 'Save Decision',
+                                (saved || widget.fromHistory)
+                                    ? 'Decision Saved'
+                                    : 'Save Decision',
                                 style: AppTypography.buttonMedium,
                               ),
                             ),

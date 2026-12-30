@@ -20,7 +20,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
   String get _currentUserId {
     final user = _client.auth.currentUser;
     if (user == null) {
-      throw Exception('User belum login.');
+      throw Exception('User is not logged in.');
     }
     return user.id;
   }
@@ -57,14 +57,14 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
           .maybeSingle();
 
       if (response == null) {
-        throw Exception('Profil pengguna tidak ditemukan.');
+        throw Exception('User profile not found.');
       }
 
       return _profileFromRow(response);
     } on Exception {
       rethrow;
     } on Object catch (e) {
-      throw Exception('Gagal memuat profil pengguna: $e');
+      throw Exception('Failed to load user profile: $e');
     }
   }
 
@@ -73,7 +73,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
     final userId = _currentUserId;
     final normalizedName = name.trim();
     if (normalizedName.isEmpty) {
-      throw ArgumentError('Nama depan wajib diisi.');
+      throw ArgumentError('Name is required.');
     }
 
     try {
@@ -88,7 +88,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
     } on Exception {
       rethrow;
     } on Object catch (e) {
-      throw Exception('Gagal memperbarui profil: $e');
+      throw Exception('Failed to update profile: $e');
     }
   }
 
@@ -99,10 +99,10 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
   }) async {
     final userId = _currentUserId;
     if (imageBytes.isEmpty) {
-      throw ArgumentError('File foto kosong.');
+      throw ArgumentError('Photo file is empty.');
     }
     if (imageBytes.length > _maxPhotoSizeBytes) {
-      throw ArgumentError('Ukuran foto maksimal 5 MB.');
+      throw ArgumentError('Maximum photo size is 5 MB.');
     }
 
     final extension = fileName.split('.').last.toLowerCase();
@@ -114,7 +114,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
     };
     final contentType = mimeTypes[extension];
     if (contentType == null) {
-      throw ArgumentError('Format foto harus JPG, PNG, atau WebP.');
+      throw ArgumentError('Photo format must be JPG, PNG, or WebP.');
     }
 
     final path = '$userId/avatar';
@@ -137,7 +137,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
     } on Exception {
       rethrow;
     } on Object catch (e) {
-      throw Exception('Gagal memperbarui foto profil: $e');
+      throw Exception('Failed to update profile photo: $e');
     }
   }
 
@@ -173,7 +173,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
       if (plan != null) payload['plan'] = plan;
 
       if (payload.isEmpty) {
-        throw Exception('Tidak ada field yang diperbarui.');
+        throw Exception('No fields to update.');
       }
 
       final response = await _client
@@ -187,7 +187,7 @@ class SupabaseUserProfileRepository implements UserProfileRepository {
     } on Exception {
       rethrow;
     } on Object catch (e) {
-      throw Exception('Gagal memperbarui role dan plan: $e');
+      throw Exception('Failed to update role and plan: $e');
     }
   }
 }

@@ -16,6 +16,7 @@ class DecisionHistoryModel {
     required this.updatedAt,
     this.rating = 0,
     this.review,
+    this.resultPayload = const {},
   });
 
   final String id;
@@ -31,6 +32,7 @@ class DecisionHistoryModel {
   final DateTime updatedAt;
   final int rating;
   final String? review;
+  final Map<String, dynamic> resultPayload;
 
   factory DecisionHistoryModel.fromJson(Map<String, dynamic> json) {
     return DecisionHistoryModel(
@@ -50,6 +52,9 @@ class DecisionHistoryModel {
           DateTime.now(),
       rating: (json['rating'] as num?)?.toInt() ?? 0,
       review: json['review'] as String?,
+      resultPayload: json['result_payload'] is Map
+          ? Map<String, dynamic>.from(json['result_payload'] as Map)
+          : const {},
     );
   }
 
@@ -68,6 +73,7 @@ class DecisionHistoryModel {
       'updated_at': updatedAt.toIso8601String(),
       'rating': rating,
       'review': review,
+      'result_payload': resultPayload,
     };
   }
 
@@ -111,6 +117,7 @@ class DecisionHistoryModel {
       updatedAt: updatedAt,
       rating: rating,
       review: review,
+      resultPayload: resultPayload,
     );
   }
 

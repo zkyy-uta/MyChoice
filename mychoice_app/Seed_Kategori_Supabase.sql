@@ -52,7 +52,9 @@ cross join (values
   ('Accessories'),
   ('Bags'),
   ('Jewelry'),
-  ('Outerwear')
+  ('Outerwear'),
+  ('Upperwear'),
+  ('Lowerwear')
 ) as s(nama)
 where k.nama_kategori = 'Fashion'
 on conflict (id_kategori, nama_sub_kategori) do nothing;

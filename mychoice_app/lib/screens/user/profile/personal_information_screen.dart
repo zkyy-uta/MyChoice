@@ -50,7 +50,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
 
     final profile = provider.profile;
     if (profile == null) {
-      _showMessage(provider.error ?? 'Gagal memuat profil.');
+      _showMessage(provider.error ?? 'Failed to load profile.');
       return;
     }
 
@@ -71,7 +71,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
     if (!mounted) return;
 
     if (!saved) {
-      _showMessage(provider.error ?? 'Gagal menyimpan profil.');
+      _showMessage(provider.error ?? 'Failed to save profile.');
       return;
     }
 
@@ -96,11 +96,11 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
       if (!mounted) return;
       _showMessage(
         saved
-            ? 'Foto profil berhasil diperbarui.'
-            : provider.error ?? 'Gagal memperbarui foto profil.',
+            ? 'Profile photo updated.'
+            : provider.error ?? 'Failed to update profile photo.',
       );
     } catch (error) {
-      if (mounted) _showMessage('Gagal memilih foto: $error');
+      if (mounted) _showMessage('Failed to pick photo: $error');
     } finally {
       if (mounted) setState(() => _isPickingPhoto = false);
     }
