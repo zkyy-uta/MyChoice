@@ -260,4 +260,65 @@ void main() {
     );
     expect(price, {'Monitor A': 2000000, 'Monitor B': 3000000});
   });
+
+  test('Price Rp 0 (program gratis) dihitung sebagai nilai 0', () {
+    expect(
+      SawInputBuilder.parseCriterionValue(
+        criterion: 'Price',
+        specs: const {'Price': 'Rp 0'},
+      ),
+      0,
+    );
+    expect(
+      SawInputBuilder.parseCriterionValue(
+        criterion: 'Harga',
+        specs: const {'Harga': 'Rp 0'},
+      ),
+      0,
+    );
+    // Harga katalog 0 dipakai bila teks spesifikasi tidak memuat harga.
+    expect(
+      SawInputBuilder.parseCriterionValue(
+        criterion: 'Price',
+        specs: const {},
+        catalogPrice: 0,
+      ),
+      0,
+    );
+    final values = SawInputBuilder.parseCriterionValues(
+      criterion: 'Price',
+      optionNames: const ['Program Gratis', 'Program Berbayar'],
+      specsByOption: const {
+        'Program Gratis': {'Price': 'Rp 0'},
+        'Program Berbayar': {'Price': 'Rp 0'},
+      },
+      catalogPrices: const {'Program Gratis': 0, 'Program Berbayar': 0},
+    );
+    expect(values, {'Program Gratis': 0, 'Program Berbayar': 0});
+  });
+
+  test('Price campuran 0 dan positif memakai nilai aslinya', () {
+    final values = SawInputBuilder.parseCriterionValues(
+      criterion: 'Price',
+      optionNames: const ['Program Gratis', 'Program Berbayar'],
+      specsByOption: const {
+        'Program Gratis': {'Price': 'Rp 0'},
+        'Program Berbayar': {'Price': 'Rp 150.000'},
+      },
+      catalogPrices: const {'Program Gratis': 0, 'Program Berbayar': 150000},
+    );
+    expect(values, {'Program Gratis': 0, 'Program Berbayar': 150000});
+
+    // Tanpa teks harga di spesifikasi, harga katalog tetap dipakai.
+    final fromCatalog = SawInputBuilder.parseCriterionValues(
+      criterion: 'Price',
+      optionNames: const ['Program Gratis', 'Program Berbayar'],
+      specsByOption: const {
+        'Program Gratis': {},
+        'Program Berbayar': {},
+      },
+      catalogPrices: const {'Program Gratis': 0, 'Program Berbayar': 250000},
+    );
+    expect(fromCatalog, {'Program Gratis': 0, 'Program Berbayar': 250000});
+  });
 }

@@ -1,12 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_data_type_classifier.dart';
 import 'package:mychoice_app/features/decision_engine/data/services/ai_analysis_service.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_explanation.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_matrix.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_result.dart';
 import 'package:mychoice_app/features/decision_engine/domain/repositories/decision_explanation_template_repository.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/decision_narrative.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/learning_method_info.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/preference_info.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/saw_input_builder.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/value_mapping_engine.dart';
 
 /// Menyiapkan penjelasan hasil SAW secara otomatis setelah hasil keluar.
 ///
@@ -42,6 +46,7 @@ class DecisionExplanationService {
     required String subcategory,
     List<String> excludedCriteria = const [],
     Map<String, double>? priorities,
+    Map<String, String>? preferences,
   }) async {
     final narrative = DecisionNarrative.build(
       result: result,
@@ -59,13 +64,23 @@ class DecisionExplanationService {
       result: result,
       subcategory: subcategory,
       signature: signature,
+      preferences: preferences,
     );
     final cached = _cache[cacheKey];
     if (cached != null) return cached;
 
-    final preparedText = narrative == null
+    final preferenceNote = preferenceSummary(
+      preferences,
+      result: result,
+      matrix: matrix,
+      criteriaMap: criteriaMap,
+    );
+    final basePrepared = narrative == null
         ? 'The SAW result is available, but the explanation could not be built.'
         : '${narrative.summary}\n\n${narrative.headToHead}';
+    final preparedText = preferenceNote == null
+        ? basePrepared
+        : '$basePrepared\n\n$preferenceNote';
 
     final template = await _findTemplate(
       subcategory: subcategory,
@@ -75,7 +90,9 @@ class DecisionExplanationService {
       final filled = _fillTemplate(template, narrative);
       if (filled != null) {
         final explanation = DecisionExplanation(
-          text: filled,
+          text: preferenceNote == null
+              ? filled
+              : '$filled\n\n$preferenceNote',
           source: DecisionExplanationSource.template,
         );
         _cache[cacheKey] = explanation;
@@ -97,6 +114,7 @@ class DecisionExplanationService {
           weights: weights,
           category: category,
           subcategory: subcategory,
+          preferences: preferences,
         );
         final explanation = DecisionExplanation(
           text: text,
@@ -133,6 +151,104 @@ class DecisionExplanationService {
   /// supaya template tetap cocok walaupun ada kriteria yang tidak punya angka
   /// dan bobotnya dibagi ulang. Bila prioritas tidak dikirim, bobot yang sudah
   /// dinormalisasi [SawInputBuilder] dipakai.
+  /// Kalimat tetap yang menyebut preferensi pengguna dan aturan mapping.
+  /// Null bila tidak ada preferensi. Tidak ada angka yang dikarang: skor 5/1
+  /// adalah aturan mapping yang benar-benar dipakai sistem.
+  static String? preferenceSummary(
+    Map<String, String>? preferences, {
+    DecisionResult? result,
+    DecisionMatrix? matrix,
+    Map<String, Criterion>? criteriaMap,
+  }) {
+    if (preferences == null) return null;
+    final entries = preferences.entries
+        .where((entry) => entry.value.trim().isNotEmpty)
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    if (entries.isEmpty) return null;
+    final list = entries
+        .map((entry) => '${entry.key}: ${entry.value.trim()}')
+        .join(', ');
+    final buffer = StringBuffer(
+      'Your preference — $list. Categorical criteria use match '
+      'scores: the matching choice gets 5 and other choices get 1 '
+      '(higher is better), so changing the preference changes the score '
+      'and the ranking.',
+    );
+
+    for (final entry in entries) {
+      final isLearningMethod = CriterionDataTypeClassifier.isLearningMethod(
+        entry.key,
+      );
+      if (isLearningMethod) {
+        buffer.write(
+          ' Learning Method is an optional criterion you chose based on your '
+          'needs, not a required criterion.',
+        );
+        for (final description in LearningMethodInfo.descriptions.entries) {
+          buffer.write(' ${description.key}: ${description.value}');
+        }
+      } else {
+        final description = PreferenceInfo.descriptionFor(entry.key);
+        if (description != null) {
+          buffer.write(' ${entry.key}: $description');
+        }
+      }
+      final alternativeNote = _criterionAlternatives(
+        entry,
+        isLearningMethod: isLearningMethod,
+        result: result,
+        matrix: matrix,
+        criteriaMap: criteriaMap,
+      );
+      if (alternativeNote != null) buffer.write(' $alternativeNote');
+    }
+    return buffer.toString();
+  }
+
+  /// Penjelasan alternatif berdasarkan preferensi satu kriteria.
+  /// Hanya memakai angka hasil SAW yang sudah ada.
+  static String? _criterionAlternatives(
+    MapEntry<String, String> preferenceEntry, {
+    required bool isLearningMethod,
+    DecisionResult? result,
+    DecisionMatrix? matrix,
+    Map<String, Criterion>? criteriaMap,
+  }) {
+    if (result == null || matrix == null) return null;
+    Criterion? targetCriterion;
+    final wantedId = SawInputBuilder.criterionId(preferenceEntry.key);
+    final wantedName = preferenceEntry.key.trim().toLowerCase();
+    for (final criterion in matrix.criteria) {
+      final name = criteriaMap?[criterion.id]?.name ?? criterion.name;
+      final matchesName = isLearningMethod
+          ? CriterionDataTypeClassifier.isLearningMethod(name)
+          : (SawInputBuilder.criterionId(name) == wantedId ||
+                name.trim().toLowerCase() == wantedName);
+      if (matchesName) {
+        targetCriterion = criterion;
+        break;
+      }
+    }
+    if (targetCriterion == null) return null;
+    final preference = preferenceEntry.value.trim();
+    final scoreLabel = isLearningMethod ? 'method' : 'preference';
+    final parts = <String>[];
+    for (final ranked in result.ranking) {
+      final score = matrix.getValue(ranked.alternative.id, targetCriterion.id);
+      if (score == null) continue;
+      final matches = (score - ValueMappingEngine.matchScore).abs() < 0.001;
+      parts.add(
+        '${ranked.alternative.name} '
+        '${matches ? 'matches' : 'does not match'} $preference '
+        '($scoreLabel score ${score.toStringAsFixed(0)}, rank ${ranked.rank})',
+      );
+    }
+    if (parts.isEmpty) return null;
+    return 'Alternatives and your preference: ${parts.join('; ')}. '
+        'These $scoreLabel scores are part of the SAW calculation above.';
+  }
+
   static String buildSignature({
     required Map<String, Criterion> criteriaMap,
     required Map<String, double> weights,
@@ -178,6 +294,7 @@ class DecisionExplanationService {
     required DecisionResult result,
     required String subcategory,
     required String signature,
+    Map<String, String>? preferences,
   }) {
     final ranking = result.ranking
         .map(
@@ -186,7 +303,14 @@ class DecisionExplanationService {
               '${ranked.compositeScore.toStringAsFixed(2)}',
         )
         .join('>');
-    return '${subcategory.trim().toLowerCase()}|$signature|$ranking';
+    final pref = (preferences ?? const <String, String>{})
+        .entries
+        .where((entry) => entry.value.trim().isNotEmpty)
+        .map((entry) => '${entry.key}=${entry.value.trim()}')
+        .toList()
+      ..sort();
+    return '${subcategory.trim().toLowerCase()}|$signature|$ranking|'
+        '${pref.join(',')}';
   }
 
   static String _formatWeight(double value) {

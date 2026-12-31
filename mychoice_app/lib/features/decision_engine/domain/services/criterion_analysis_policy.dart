@@ -35,6 +35,13 @@ class CriterionAnalysisPolicy {
     // Peringkat di katalog memakai skala campur ("#1 Indonesia", "Top 10
     // Indonesia", "Top 5 World"), jadi tidak bisa dibandingkan langsung.
     'ranking',
+    'materials',
+    'learning_materials',
+    'curriculum',
+    'study_program',
+    'field',
+    'cluster',
+    'accreditation',
   };
 
   /// Nama kriteria (tanpa spasi, huruf kecil) yang hanya deskriptif.
@@ -64,6 +71,13 @@ class CriterionAnalysisPolicy {
     'location',
     'ranking',
     'size',
+    'materials',
+    'learningmaterials',
+    'curriculum',
+    'studyprogram',
+    'field',
+    'cluster',
+    'accreditation',
   };
 
   /// `true` bila kriteria [name] punya nilai yang bisa dibandingkan.

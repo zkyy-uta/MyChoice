@@ -15,6 +15,7 @@ import 'package:mychoice_app/features/alternative_management/domain/repositories
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/repositories/personal_criteria_repository.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_classifier.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_data_type_classifier.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/services/subcategory_defaults.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_criterion.dart';
 import 'package:mychoice_app/features/katalog/domain/entities/katalog_item.dart';
@@ -28,11 +29,43 @@ import 'package:mychoice_app/features/decision_engine/data/datasources/saw_calcu
 import 'package:mychoice_app/features/decision_engine/data/repositories/decision_engine_repository_impl.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/saw_computation.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/criterion_analysis_policy.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/learning_method_info.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/preference_info.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/saw_input_builder.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/value_mapping_engine.dart';
 import 'package:provider/provider.dart';
 import '../history/history_detail_screen.dart';
 import '../history/history_sample_data.dart';
 import 'result_screen.dart';
+
+/// Menskalakan bobot awal kriteria agar totalnya tepat 100% tanpa mengubah
+/// rasio. Bila semua bobot nol, bobot dibagi rata. Nilai dibulatkan ke 1
+/// desimal dan sisa pembulatan ditaruh di kriteria terakhir.
+Map<String, double> normalizeInitialWeights(Map<String, double> weights) {
+  if (weights.isEmpty) return const {};
+  final keys = weights.keys.toList();
+  final total = weights.values
+      .where((value) => value > 0)
+      .fold<double>(0, (sum, value) => sum + value);
+  final result = <String, double>{};
+  var running = 0.0;
+  for (var i = 0; i < keys.length; i++) {
+    final key = keys[i];
+    final value = i == keys.length - 1
+        ? double.parse((100 - running).toStringAsFixed(1))
+        : total > 0
+            ? double.parse(
+                (((weights[key] ?? 0) > 0 ? (weights[key] ?? 0) : 0) /
+                        total *
+                        100)
+                    .toStringAsFixed(1),
+              )
+            : double.parse((100 / keys.length).toStringAsFixed(1));
+    result[key] = value;
+    running += value;
+  }
+  return result;
+}
 
 /// Create New Decision Screen (MF-2 & MF-3)
 /// For authenticated users only — full access to create and save decisions.
@@ -88,6 +121,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   final TextEditingController _newCriteriaController = TextEditingController();
   final Map<String, bool> _selectedCriteria = {};
   final Map<String, double> _priorities = {};
+  // Preferensi pengguna untuk kriteria categorical, mis.
+  // {'Learning Method': 'Online', 'Material': 'Genuine Leather'}.
+  final Map<String, String> _preferences = {};
   // Numeric priority inputs (mobile-friendly, no dragging).
   final Map<String, TextEditingController> _priorityControllers = {};
   final List<String> _personalCriteria = [];
@@ -137,6 +173,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   String? _sortBy;
   final Map<String, String> _activeFilters = {};
   final Map<String, int> _subcategoryCounts = {};
+  // Subkategori per kategori dari database agar daftar kartu ikut berubah
+  // saat isi tabel `subcategories` berubah.
+  final Map<String, List<String>> _catalogSubcategoriesByCategory = {};
   String? _selectedVariantSize;
   String? _selectedVariantColor;
 
@@ -190,6 +229,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         ..clear()
         ..addAll(initialCriteria);
     }
+    _refreshPreferenceCriteria();
     _syncPriorityControllers();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (widget.initialSubcategory != null && widget.initialCategory != null) {
@@ -285,6 +325,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           ..clear()
           ..addAll(bundledOptions);
       });
+      if (_refreshPreferenceCriteria()) setState(() {});
     } catch (e) {
       // Specs load failure is non-fatal; options can still be selected manually.
     }
@@ -576,6 +617,17 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         (a, b) =>
             a.namaPilihan.toLowerCase().compareTo(b.namaPilihan.toLowerCase()),
       );
+    // Education memakai baris `catalog_options` saja. Tidak ada daftar bawaan
+    // atau label kurasi yang bisa berbeda dari database, sehingga jumlah di
+    // kartu subkategori selalu sama dengan opsi yang tampil.
+    if (_selectedCategory == CatalogPresentation.education) {
+      if (catalogItems.isEmpty) return const [];
+      final seen = <String>{};
+      return [
+        for (final item in catalogItems)
+          if (seen.add(_optionKey(item.namaPilihan))) item.namaPilihan,
+      ];
+    }
     if (catalogItems.isEmpty) {
       final bundled =
           _bundledOptionsBySubcategory[subcategory] ??
@@ -866,9 +918,18 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       final labels = [
         for (final criterion in _catalogCriteria)
           if (CriterionAnalysisPolicy.canAnalyze(
-            name: criterion.name,
-            attributeKey: criterion.attributeKey,
-          ))
+                name: criterion.name,
+                attributeKey: criterion.attributeKey,
+              ) ||
+              CriterionDataTypeClassifier.supportsPreference(
+                criterion.name,
+                attributeKey: criterion.attributeKey,
+              ) ||
+              CriterionDataTypeClassifier.typeFor(
+                    criterion.name,
+                    attributeKey: criterion.attributeKey,
+                  ) ==
+                  CriterionDataType.boolean)
             criterion.name,
       ];
       if (labels.isNotEmpty) return labels;
@@ -894,13 +955,215 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                 specs: specs[option],
                 catalogPrice: _catalogItemFor(option)?.harga,
               ) !=
-              null,
+                  null ||
+              _hasMappedText(label, specs[option]),
         ))
           label,
     ];
     // Keep the full list when nothing can be scored; an empty list would stop
     // the user from building a decision at all.
     return scorable.isEmpty ? labels : scorable;
+  }
+
+  /// True bila teks kriteria bisa dipetakan ke angka oleh value mapping:
+  /// boolean (mis. Certificate) atau categorical yang punya preferensi.
+  bool _hasMappedText(String label, Map<String, String>? specs) {
+    final attributeKey = _attributeKeyFor(label);
+    final dataType = CriterionDataTypeClassifier.typeFor(
+      label,
+      attributeKey: attributeKey,
+    );
+    if (dataType == CriterionDataType.numeric) return false;
+    final raw = _specTextFor(label, specs);
+    if (raw == null) return false;
+    if (dataType == CriterionDataType.boolean) {
+      return ValueMappingEngine.map(
+            dataType: dataType,
+            criterionName: label,
+            attributeKey: attributeKey,
+            rawValue: raw,
+          ) !=
+          null;
+    }
+    if (!CriterionDataTypeClassifier.supportsPreference(
+      label,
+      attributeKey: attributeKey,
+    )) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Nilai teks mentah kriteria dari spesifikasi opsi.
+  String? _specTextFor(String label, Map<String, String>? specs) {
+    if (specs == null || specs.isEmpty) return null;
+    final wanted = label.trim().toLowerCase();
+    for (final entry in specs.entries) {
+      if (entry.key.trim().toLowerCase() != wanted) continue;
+      final value = entry.value.trim();
+      if (value.isEmpty) return null;
+      final lower = value.toLowerCase();
+      if (lower == 'n/a' || lower == 'null' || lower == '-') return null;
+      return value;
+    }
+    return null;
+  }
+
+  /// Kriteria tambahan khusus preferensi. Muncul sebagai pilihan opsional,
+  /// tidak dicentang otomatis.
+  List<String> _extraPreferenceCriteriaFor(String subcategory) {
+    // Bila tabel `criteria` sudah punya kriteria Format, kriteria itu sudah
+    // mewakili metode pembelajaran, jadi tidak perlu tambahan Learning Method.
+    bool hasAttribute(List<String> keys) => _catalogCriteria.any((criterion) {
+      final key = _attributeKeyFor(criterion.name).toLowerCase();
+      final rawKey = (criterion.attributeKey ?? '').trim().toLowerCase();
+      return keys.contains(key) || keys.contains(rawKey);
+    });
+    final hasFormatCriterion = _catalogCriteria.any((criterion) {
+      final key = (criterion.attributeKey ?? '').trim().toLowerCase();
+      final name = criterion.name.trim().toLowerCase();
+      return key == 'format' ||
+          key == 'method' ||
+          key == 'learning_method' ||
+          name == 'format' ||
+          name == 'learning method';
+    });
+    final extras = <String>[];
+    if (const {
+      'Course',
+      'Certification',
+      'Bootcamp',
+      'University',
+      'Training Program',
+    }.contains(subcategory)) {
+      if (!hasFormatCriterion) extras.add('Learning Method');
+    }
+    if (const {
+      'Dress',
+      'Shoes',
+      'Accessories',
+      'Bags',
+      'Jewelry',
+      'Outerwear',
+      'Upperwear',
+      'Lowerwear',
+    }.contains(subcategory)) {
+      // Kriteria Fashion yang datanya benar-benar ada di katalog.
+      const fashionCriteria = <String, List<String>>{
+        'Size': ['size', 'sizes', 'dimensions', 'ukuran'],
+        'Color': ['color', 'colors', 'colour', 'warna'],
+        'Material': ['material', 'bahan'],
+        'Fit': ['fit', 'potongan'],
+        'Type': ['type', 'jenis', 'jenis_sepatu', 'jenissepatu'],
+      };
+      for (final entry in fashionCriteria.entries) {
+        if (!hasAttribute(entry.value)) extras.add(entry.key);
+      }
+    }
+    return extras;
+  }
+
+  /// True bila [criterion] menunjuk metode pembelajaran (mis. `Learning
+  /// Method` atau `Format`).
+  bool _isLearningMethodCriterion(String criterion) =>
+      CriterionDataTypeClassifier.isLearningMethod(
+        criterion,
+        attributeKey: _attributeKeyFor(criterion),
+      );
+
+  /// Kriteria categorical ditawarkan bila pilihan preferensinya bisa
+  /// membedakan skor antar opsi. Opsi tanpa nilai tidak lagi menyembunyikan
+  /// kriteria: skornya dianggap tidak cocok (1), dan kriteria tetap tampil
+  /// selama ada minimal dua nilai berbeda atau ada opsi bernilai + opsi kosong.
+  bool _refreshPreferenceCriteria() {
+    final subcategory = _selectedSubcategory;
+    if (subcategory == null) return false;
+    final candidates = <String>{
+      ...?_criteriaLabelsFor(subcategory),
+      ..._extraPreferenceCriteriaFor(subcategory),
+      ..._selectedCriteria.keys.where(_requiresPreference),
+    };
+    final selectedMode = _selectedOptions.isNotEmpty;
+    final options = selectedMode ? _selectedOptions : _availableOptions;
+    var changed = false;
+
+    List<String> rawValuesFor(String criterion, Iterable<String> source) {
+      final values = <String>[];
+      for (final option in source) {
+        final raw = _specTextFor(criterion, _specsForOption(option));
+        if (raw != null) values.add(raw);
+      }
+      return values;
+    }
+
+    bool hasMissing(String criterion, Iterable<String> source) {
+      for (final option in source) {
+        if (_specTextFor(criterion, _specsForOption(option)) == null) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    for (final criterion in candidates) {
+      if (!_requiresPreference(criterion)) continue;
+      final attributeKey = _attributeKeyFor(criterion);
+      final isLearningMethod = _isLearningMethodCriterion(criterion);
+      var rawValues = rawValuesFor(criterion, options);
+      var missingValue = hasMissing(criterion, options);
+      var selectedHasNoValues = false;
+      // Semua opsi terpilih belum punya nilai: tetap tawarkan berdasarkan
+      // variasi katalog agar pengguna bisa mengganti/menambah opsi yang punya
+      // nilai tanpa kehilangan kriteria penting.
+      if (selectedMode && rawValues.isEmpty) {
+        selectedHasNoValues = true;
+        rawValues = rawValuesFor(criterion, _availableOptions);
+        if (rawValues.isNotEmpty) missingValue = true;
+      }
+      final methods = isLearningMethod
+          ? ValueMappingEngine.learningMethodsOf(rawValues)
+          : const <String>{};
+      final choices = isLearningMethod
+          ? [
+              for (final method in LearningMethodInfo.methods)
+                if (methods.contains(method)) method,
+            ]
+          : ValueMappingEngine.preferenceChoices(
+              criterionName: criterion,
+              attributeKey: attributeKey,
+              rawValues: rawValues,
+            );
+      final varies =
+          selectedHasNoValues
+              ? choices.length >= 2
+              : (choices.length >= 2 ||
+                    (missingValue && choices.isNotEmpty));
+      final offer =
+          varies &&
+          (!isLearningMethod ||
+              (choices.any(LearningMethodInfo.methods.contains) &&
+                  (methods.length >= 2 || missingValue)));
+      if (offer) {
+        if (!_selectedCriteria.containsKey(criterion)) {
+          // Opsional: pengguna yang mencentang bila kriteria relevan.
+          _selectedCriteria[criterion] = false;
+          changed = true;
+        }
+        final chosen = _preferences[criterion];
+        if (chosen != null && !choices.contains(chosen)) {
+          _preferences.remove(criterion);
+          changed = true;
+        }
+      } else if (_selectedCriteria.remove(criterion) != null) {
+        _priorities.remove(criterion);
+        _preferences.remove(criterion);
+        changed = true;
+      }
+    }
+    if (!changed) return false;
+    _normalizePriorities();
+    _syncPriorityControllers();
+    return true;
   }
 
   /// Removes criteria that cannot be scored once the catalog options load.
@@ -917,6 +1180,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       for (final label in toRemove) {
         _selectedCriteria.remove(label);
         _priorities.remove(label);
+        _preferences.remove(label);
       }
       _normalizePriorities();
     });
@@ -948,7 +1212,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     if (defaults == null || defaults.isEmpty) return;
 
     final newCriteria = <String, bool>{};
-    final newPriorities = <String, double>{};
+    final rawPriorities = <String, double>{};
     final preset = _defaultPrioritiesBySubcategory[subcategory];
     final totalDefault = preset != null
         ? preset.values.fold(0.0, (sum, v) => sum + v)
@@ -956,12 +1220,13 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
 
     for (var i = 0; i < defaults.length; i++) {
       final c = defaults[i];
-      newCriteria[c] = true;
+      // Kriteria categorical bersifat opsional, tidak dicentang otomatis.
+      newCriteria[c] = !_requiresPreference(c);
       if (preset != null && preset.containsKey(c)) {
-        newPriorities[c] = preset[c]!;
+        rawPriorities[c] = preset[c]!;
       } else {
         // Equal split for any extra criteria not in preset
-        newPriorities[c] = totalDefault > 0
+        rawPriorities[c] = totalDefault > 0
             ? 100.0 / defaults.length
             : 100.0 / defaults.length;
       }
@@ -974,14 +1239,28 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         newCriteria[criterion] = false;
       }
     }
+    for (final extra in _extraPreferenceCriteriaFor(subcategory)) {
+      final exists = newCriteria.keys.any(
+        (selected) => selected.toLowerCase() == extra.toLowerCase(),
+      );
+      if (!exists) newCriteria[extra] = false;
+    }
+    // Hanya kriteria aktif yang masuk perhitungan bobot. Skalakan ulang agar
+    // total langsung 100%.
+    final activePriorities = <String, double>{
+      for (final entry in rawPriorities.entries)
+        if (newCriteria[entry.key] ?? false) entry.key: entry.value,
+    };
+    final normalizedPriorities = normalizeInitialWeights(activePriorities);
 
     setState(() {
       _selectedCriteria.clear();
       _selectedCriteria.addAll(newCriteria);
       _priorities.clear();
-      _priorities.addAll(newPriorities);
+      _priorities.addAll(normalizedPriorities);
     });
     _syncPriorityControllers();
+    if (_refreshPreferenceCriteria()) setState(() {});
   }
 
   /// Criteria labels whose catalog values make up the short spec summary.
@@ -1008,11 +1287,24 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       'Gaming PC' => ['Processor', 'RAM', 'Storage', 'GPU', 'Price'],
       'Processor' => ['Cores', 'Threads', 'Base Clock', 'Price'],
       'Graphics Card' => ['VRAM', 'Boost Clock', 'Price'],
-      'Course' => ['Price', 'Duration', 'Rating'],
-      'Certification' => ['Price', 'Validity', 'Industry Recognition'],
-      'Bootcamp' => ['Price', 'Duration', 'Rating'],
-      'University' => ['Price', 'Job Placement Rate', 'Student Satisfaction'],
-      'Training Program' => ['Price', 'Duration', 'Rating'],
+      'Course' => ['Price', 'Duration', 'Level', 'Certificate', 'Format'],
+      'Certification' => ['Exam fee', 'Study duration', 'Format', 'Type'],
+      'Bootcamp' => ['Price', 'Duration', 'Format', 'Curriculum'],
+      'University' => [
+        'Tuition fee',
+        'Study program',
+        'Level',
+        'Field',
+        'Location',
+        'Accreditation',
+      ],
+      'Training Program' => [
+        'Price',
+        'Duration',
+        'Format',
+        'Type',
+        'Learning materials',
+      ],
       'Dress' => ['Price', 'Material', 'Style'],
       'Shoes' => ['Price', 'Weight', 'Rating'],
       'Accessories' => ['Price', 'Material'],
@@ -1036,7 +1328,53 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         break;
       }
     }
-    if (label.trim().toLowerCase() == 'price') return 'harga';
+    final normalized = label
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    // Nama kriteria Education di tabel `criteria` kadang memakai label yang
+    // berbeda dari kunci atribut katalog. Petakan ke kunci yang benar-benar
+    // ada di `catalog_options.atribut`.
+    const aliases = <String, String>{
+      'price': 'harga',
+      'harga': 'harga',
+      'examfee': 'exam_fee',
+      'biayaujian': 'exam_fee',
+      'tuitionfee': 'tuition',
+      'biayakuliah': 'tuition',
+      'tuition': 'tuition',
+      'studyduration': 'duration',
+      'duration': 'duration',
+      'durasi': 'duration',
+      'validityperiod': 'validity',
+      'masaberlaku': 'validity',
+      'certificateavailability': 'certificate',
+      'institutiontype': 'type',
+      'featuredprogram': 'notable_programs',
+      'learningmethod': 'method',
+      'learningmaterials': 'materials',
+      'materials': 'materials',
+      'studyprogram': 'study_program',
+      'studyprogrammajor': 'study_program',
+      'bahan': 'material',
+      'material': 'material',
+      'ukuran': 'size',
+      'size': 'size',
+      'dimensions': 'dimensions',
+      'potongan': 'fit',
+      'fit': 'fit',
+      'warna': 'colors',
+      'color': 'colors',
+      'colors': 'colors',
+      'jenis': 'type',
+      'jenissepatu': 'type',
+      'jenisperhiasan': 'type',
+      'type': 'type',
+      'gaya': 'style',
+      'style': 'style',
+      'gender': 'gender',
+    };
+    if (aliases.containsKey(normalized)) return aliases[normalized]!;
     return label
         .trim()
         .toLowerCase()
@@ -1044,14 +1382,77 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         .replaceAll(RegExp(r'^_+|_+$'), '');
   }
 
+  static const Map<String, List<String>> _catalogAttributeAliases = {
+    'price': ['harga', 'price'],
+    'harga': ['harga', 'price'],
+    'examfee': ['exam_fee', 'price', 'harga'],
+    'biayaujian': ['exam_fee', 'price', 'harga'],
+    'tuitionfee': ['tuition', 'price', 'harga'],
+    'biayakuliah': ['tuition', 'price', 'harga'],
+    'tuition': ['tuition', 'price', 'harga'],
+    'studyduration': ['duration', 'workload'],
+    'duration': ['duration'],
+    'durasi': ['duration'],
+    'validityperiod': ['validity'],
+    'certificate': ['certificate'],
+    'certificateavailability': ['certificate'],
+    'level': ['level'],
+    'format': ['format'],
+    'learningmethod': ['format', 'method', 'learning_method'],
+    'type': ['type'],
+    'institutiontype': ['type'],
+    'location': ['location'],
+    'studyprogram': ['study_program'],
+    'studyprogrammajor': ['study_program'],
+    'featuredprogram': ['notable_programs', 'study_program'],
+    'materials': ['materials'],
+    'learningmaterials': ['materials', 'curriculum'],
+    'curriculum': ['curriculum', 'materials'],
+    'field': ['field'],
+    'cluster': ['cluster'],
+    'accreditation': ['accreditation', 'akreditasi'],
+    'language': ['language'],
+    'bahan': ['material'],
+    'material': ['material'],
+    'ukuran': ['size', 'sizes', 'dimensions'],
+    'size': ['size', 'sizes', 'dimensions'],
+    'dimensions': ['dimensions'],
+    'potongan': ['fit'],
+    'fit': ['fit'],
+    'warna': ['colors', 'color'],
+    'color': ['colors', 'color'],
+    'colors': ['colors', 'color'],
+    'jenis': ['type'],
+    'jenis_sepatu': ['type'],
+    'jenissepatu': ['type'],
+    'jenisperhiasan': ['type'],
+    'gaya': ['style', 'type'],
+    'style': ['style', 'type'],
+    'gender': ['gender'],
+  };
+
   String? _catalogValueFor(KatalogItem item, String label) {
-    final value = item.atribut[_attributeKeyFor(label)] ?? item.atribut[label];
-    final text = value?.toString().trim() ?? '';
-    if (text.isEmpty) return null;
-    if (text.toLowerCase() == 'n/a' || text.toLowerCase() == 'null') {
-      return null;
+    final normalized = label
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    final candidates = <String>[
+      _attributeKeyFor(label),
+      ...?_catalogAttributeAliases[normalized],
+    ];
+    final attributes = <String, String>{
+      for (final entry in item.atribut.entries)
+        entry.key.toString().trim().toLowerCase(): entry.value?.toString() ?? '',
+    };
+    for (final key in candidates) {
+      final value = item.atribut[key] ?? attributes[key.toLowerCase()];
+      final text = value?.toString().trim() ?? '';
+      if (text.isEmpty) continue;
+      final lower = text.toLowerCase();
+      if (lower == 'n/a' || lower == 'null' || lower == '-') continue;
+      return text;
     }
-    return text;
+    return null;
   }
 
   /// Short spec summary built from a `catalog_options` row: the relevant
@@ -1067,6 +1468,9 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
             '${source == null ? '' : ' ($source)'}'
             '${item.hasVerifiedPrice ? '' : ' • unverified'}',
           );
+        } else {
+          final rawPrice = CatalogPresentation.rawPrice(item);
+          if (rawPrice != null) parts.add('Price: $rawPrice');
         }
         continue;
       }
@@ -1145,6 +1549,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     }
 
     if (addedAny) setState(() {});
+    if (addedAny && _refreshPreferenceCriteria()) setState(() {});
     if (addedAny && _selectedOptions.length >= 2) {
       _notifyTour(GuidedTourController.actionOptionsAdded);
     }
@@ -1310,6 +1715,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       _selectedOptions.remove(option);
       if (_detailOption == option) _detailOption = null;
     });
+    if (_refreshPreferenceCriteria()) setState(() {});
   }
 
   Future<void> _addManualOption() async {
@@ -1710,6 +2116,28 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       return;
     }
 
+    // Kriteria categorical butuh preferensi pengguna sebelum dihitung.
+    final missingPreference = _selectedCriteria.entries
+        .where(
+          (entry) =>
+              entry.value &&
+              _requiresPreference(entry.key) &&
+              (_preferences[entry.key] ?? '').trim().isEmpty,
+        )
+        .map((entry) => entry.key)
+        .toList();
+    if (missingPreference.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Choose your preference for ${missingPreference.first} before calculating.',
+          ),
+          backgroundColor: AppColors.error80,
+        ),
+      );
+      return;
+    }
+
     // A decision made during the guide tour is a demo: it skips the daily
     // quota check and ResultScreen never saves it, so a Basic user keeps
     // their full quota for a real decision after the tour.
@@ -1764,6 +2192,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         options: List.unmodifiable(_selectedOptions),
         criteria: Map.unmodifiable(_selectedCriteria),
         priorities: Map.unmodifiable(_priorities),
+        preferences: Map.unmodifiable(_preferences),
         totalPriority: _totalPriority,
       ),
     );
@@ -1830,6 +2259,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           priorities: Map<String, dynamic>.from(
             _priorities.map((key, value) => MapEntry(key, value)),
           ),
+          preferences: {
+            for (final entry in _preferences.entries)
+              if (entry.value.trim().isNotEmpty) entry.key: entry.value,
+          },
           isTourDemo: isTourDemo,
           onSave: _saveDecision,
         ),
@@ -1840,16 +2273,39 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
   /// Spesifikasi opsi dari katalog (Supabase) dan data bawaan aplikasi.
   Map<String, String> _specsForOption(String name) {
     final specs = <String, String>{...?_optionSpecs[name]};
+    // Nilai metode pembelajaran untuk opsi bawaan (tanpa baris katalog).
+    final bundledMethodText = [
+      specs['Format'],
+      specs['format'],
+      specs['Location'],
+      specs['location'],
+      specs['Learning Method'],
+    ].whereType<String>().join(' ');
+    final bundledMethod = CatalogPresentation.learningMethodFromText(
+      bundledMethodText,
+    );
+    if (bundledMethod != null) {
+      specs.putIfAbsent('Learning Method', () => bundledMethod);
+    }
     final item = _catalogItemFor(name);
     if (item != null) {
+      final method = CatalogPresentation.learningMethod(item);
+      if (method != null) {
+        specs.putIfAbsent('Learning Method', () => method);
+      }
       // Also index every value under its criterion label, so `Battery life`
       // finds the `battery` value that the SAW builder looks for by label.
       for (final criterion in _catalogCriteria) {
-        final key = criterion.attributeKey;
-        if (key == null || key.isEmpty) continue;
-        final value = item.atribut[key]?.toString().trim() ?? '';
-        if (value.isEmpty) continue;
+        final value = _catalogValueFor(item, criterion.name);
+        if (value == null) continue;
         specs.putIfAbsent(criterion.name, () => value);
+      }
+      // Kriteria preferensi Fashion yang ditambahkan sebagai pilihan opsional
+      // tetap membaca atribut katalog yang benar (mis. Size dari dimensions).
+      for (final label in const ['Size', 'Color', 'Material', 'Fit', 'Type']) {
+        if (specs.containsKey(label)) continue;
+        final value = _catalogValueFor(item, label);
+        if (value != null) specs[label] = value;
       }
       for (final entry in item.atribut.entries) {
         specs.putIfAbsent(entry.key, () => entry.value.toString());
@@ -1880,7 +2336,8 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     for (final option in _selectedOptions) {
       specs[option] = _specsForOption(option);
       final price = _catalogItemFor(option)?.harga;
-      if (price != null && price > 0) prices[option] = price;
+      // Harga 0 (program gratis) tetap dikirim ke SAW sebagai nilai 0.
+      if (price != null && price >= 0) prices[option] = price;
     }
     return SawInputBuilder.build(
       optionNames: List<String>.from(_selectedOptions),
@@ -1889,8 +2346,20 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       selectedCriteria: selected,
       priorities: _priorities,
       criterionTypes: _criterionTypes(),
+      preferences: Map<String, String>.from(_preferences),
+      attributeKeys: {
+        for (final criterion in selected) criterion: _attributeKeyFor(criterion),
+      },
     );
   }
+
+  /// True bila kriteria perlu preferensi pengguna (categorical).
+  bool _requiresPreference(String criterion) =>
+      SawInputBuilder.dataTypeFor(
+        criterion,
+        attributeKey: _attributeKeyFor(criterion),
+      ) ==
+      CriterionDataType.categorical;
 
   DecisionEngineRepositoryImpl? _decisionEngineRepository() {
     try {
@@ -2017,6 +2486,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
                   id: GuidedTourKeys.criteriaSection,
                   child: _buildCriteriaCheckboxes(),
                 ),
+                _buildPreferenceSection(),
                 if (_selectedCategory == null || _selectedSubcategory == null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -2930,8 +3400,12 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
           _catalogItems[_optionKey(item.namaPilihan)] = item;
         }
         _isLoadingCatalogOptions = false;
+        // Jumlah di kartu subkategori diambil dari baris yang benar-benar
+        // tampil, jadi label selalu sama dengan daftar opsi dari database.
+        _subcategoryCounts[subcategory] = _availableOptions.length;
       });
       _dropUnscorableCriteria(subcategory);
+      if (_refreshPreferenceCriteria()) setState(() {});
     } catch (error) {
       if (!mounted || _selectedSubcategory != subcategory) return;
       setState(() {
@@ -2999,6 +3473,16 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
     try {
       final overview = await repository.getOverview();
       if (!mounted) return;
+      final grouped = <String, List<String>>{};
+      for (final sub in overview.subcategories) {
+        String categoryName;
+        try {
+          categoryName = overview.categoryFor(sub).name;
+        } catch (_) {
+          continue;
+        }
+        grouped.putIfAbsent(categoryName, () => <String>[]).add(sub.name);
+      }
       setState(() {
         _subcategoryCounts
           ..clear()
@@ -3007,6 +3491,11 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
               (sub) => MapEntry(sub.name, sub.optionCount),
             ),
           );
+        if (grouped.values.any((list) => list.isNotEmpty)) {
+          _catalogSubcategoriesByCategory
+            ..clear()
+            ..addAll(grouped);
+        }
       });
     } catch (_) {
       // Counts are optional; the cards still show without them.
@@ -3170,8 +3659,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       final method = CatalogPresentation.learningMethod(item);
       if (method != null) values.add(method);
     }
-    const order = ['Online', 'Offline', 'Hybrid'];
-    final list = order.where(values.contains).toList();
+    final list = <String>[
+      for (final method in LearningMethodInfo.methods)
+        if (values.contains(method)) method,
+    ];
     for (final value in values) {
       if (!list.contains(value)) list.add(value);
     }
@@ -3265,7 +3756,10 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       : 'assets/icons/fashion.png';
 
   Widget _buildSubcategoryCards() {
-    final subcategories = _subcategories[_selectedCategory] ?? const <String>[];
+    final subcategories =
+        _catalogSubcategoriesByCategory[_selectedCategory] ??
+        _subcategories[_selectedCategory] ??
+        const <String>[];
     final isEducation = _selectedCategory == CatalogPresentation.education;
     final isFashion = _selectedCategory == CatalogPresentation.fashion;
     final accent = _catalogAccent;
@@ -3577,6 +4071,21 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       final method = item == null
           ? null
           : CatalogPresentation.learningMethod(item);
+      final extra = <String>[];
+      if (item != null) {
+        for (final keys in const [
+          ['level'],
+          ['type'],
+          ['study_program'],
+          ['field', 'cluster'],
+          ['location'],
+          ['curriculum', 'materials'],
+        ]) {
+          final value = CatalogPresentation.attr(item, keys);
+          if (value != null && !extra.contains(value)) extra.add(value);
+          if (extra.length == 2) break;
+        }
+      }
       subtitle = [
         provider,
         priceText,
@@ -3584,6 +4093,7 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       details = [
         duration,
         method,
+        ...extra,
       ].where((value) => value != null && value.isNotEmpty).join(' • ');
     } else {
       final brand = item == null ? null : CatalogPresentation.brand(item);
@@ -4689,12 +5199,22 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
       children: [
         ..._selectedCriteria.entries.map((entry) {
           final classification = CriterionClassifier.classify(entry.key);
+          final dataType = SawInputBuilder.dataTypeFor(
+            entry.key,
+            attributeKey: _attributeKeyFor(entry.key),
+          );
+          final preference = _preferences[entry.key];
+          final subtitle = dataType == CriterionDataType.categorical
+              ? (preference == null || preference.isEmpty
+                    ? 'Choose your preference'
+                    : 'Your preference: $preference')
+              : classification.directionLabel;
           return CheckboxListTile(
             value: entry.value,
             onChanged: (value) => _toggleCriteria(entry.key),
             title: Text(entry.key, style: AppTypography.body),
             subtitle: Text(
-              classification.directionLabel,
+              subtitle,
               style: AppTypography.small.copyWith(
                 color: AppColors.textSecondary,
                 fontSize: 11,
@@ -4710,6 +5230,300 @@ class _CreateDecisionScreenState extends State<CreateDecisionScreen> {
         const SizedBox(height: AppSpacing.sm),
       ],
     );
+  }
+
+  /// Pilihan preferensi untuk kriteria categorical yang dicentang pengguna.
+  /// Nilai mapping: cocok = 5, pilihan lain = 1, selalu Benefit.
+  Widget _buildPreferenceSection() {
+    final selected = _selectedCriteria.entries
+        .where((entry) => entry.value && _requiresPreference(entry.key))
+        .map((entry) => entry.key)
+        .toList();
+    if (selected.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final criterion in selected) ...[
+          const SizedBox(height: AppSpacing.sm),
+          _buildPreferenceCard(criterion),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPreferenceCard(String criterion) {
+    final values = _preferenceValuesFor(criterion);
+    final chosen = _preferences[criterion];
+    final isLearningMethod = CriterionDataTypeClassifier.isLearningMethod(
+      criterion,
+      attributeKey: _attributeKeyFor(criterion),
+    );
+    final question = isLearningMethod
+        ? 'Which learning method do you prioritize?'
+        : 'Which $criterion do you prioritize?';
+    final criterionDescription = PreferenceInfo.descriptionFor(
+      criterion,
+      attributeKey: _attributeKeyFor(criterion),
+    );
+    final missingOptions = _missingPreferenceOptions(criterion);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.primary20,
+        borderRadius: BorderRadius.circular(AppSpacing.cardRadius),
+        border: Border.all(color: AppColors.primary60),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            criterion,
+            style: AppTypography.sectionInnerTitle.copyWith(fontSize: 15),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$question Matching choice scores 5, other choices score 1 '
+            '(higher is better).',
+            style: AppTypography.small.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          if (criterionDescription != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              criterionDescription,
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+              ),
+            ),
+          ],
+          if (missingOptions.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'No ${criterion.toLowerCase()} data for '
+              '${missingOptions.join(', ')}. These options score 1 and do not '
+              'match your preference.',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          if (values.isEmpty)
+            Text(
+              'No choices are recorded for the selected options.',
+              style: AppTypography.small.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            )
+          else
+            ...values.map((value) {
+              final selectedValue = chosen == value;
+              final description = _preferenceDescription(criterion, value);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: InkWell(
+                  key: Key('preference-$criterion-$value'),
+                  borderRadius: BorderRadius.circular(AppSpacing.sm),
+                  onTap: () => setState(() => _preferences[criterion] = value),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          selectedValue
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          size: 20,
+                          color: selectedValue
+                              ? AppColors.primary88
+                              : AppColors.textSecondary,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(value, style: AppTypography.body),
+                              if (description != null)
+                                Text(
+                                  description,
+                                  style: AppTypography.small.copyWith(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          if (chosen != null &&
+              chosen.isNotEmpty &&
+              _selectedOptions.isNotEmpty) ...[
+            const Divider(height: 20),
+            Text(
+              'Value mapping preview',
+              style: AppTypography.smallSemibold.copyWith(
+                color: AppColors.textPurple,
+              ),
+            ),
+            const SizedBox(height: 4),
+            ..._mappingPreviewRows(criterion, chosen).map((row) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(row.$1, style: AppTypography.small),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        SizedBox(
+                          width: 28,
+                          child: Text(
+                            row.$3.toStringAsFixed(0),
+                            textAlign: TextAlign.end,
+                            style: AppTypography.smallSemibold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (row.$2.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              row.$2,
+                              style: AppTypography.small.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 28 + AppSpacing.sm),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Pilihan yang tersedia untuk preferensi [criterion].
+  List<String> _preferenceValuesFor(String criterion) {
+    final attributeKey = _attributeKeyFor(criterion);
+    final isLearningMethod = CriterionDataTypeClassifier.isLearningMethod(
+      criterion,
+      attributeKey: attributeKey,
+    );
+    final values = <String>{};
+    void collect(Iterable<String> source) {
+      for (final option in source) {
+        final raw = _specTextFor(criterion, _specsForOption(option));
+        if (raw == null) continue;
+        if (isLearningMethod) {
+          final method = ValueMappingEngine.learningMethodOf(raw);
+          if (method != null) values.add(method);
+        }
+      }
+    }
+
+    final options = _selectedOptions.isNotEmpty
+        ? _selectedOptions
+        : _availableOptions;
+    var rawValues = <String>[];
+    for (final option in options) {
+      final raw = _specTextFor(criterion, _specsForOption(option));
+      if (raw != null) rawValues.add(raw);
+    }
+    collect(options);
+    if (rawValues.isEmpty && _selectedOptions.isNotEmpty) {
+      // Opsi terpilih belum punya nilai: tampilkan pilihan dari katalog.
+      rawValues = [
+        for (final option in _availableOptions)
+          if (_specTextFor(criterion, _specsForOption(option)) != null)
+            _specTextFor(criterion, _specsForOption(option))!,
+      ];
+      collect(_availableOptions);
+    }
+    if (isLearningMethod) {
+      // Hanya tawarkan preferensi yang benar-benar ada pada opsi. Mode netral
+      // seperti Online umum atau On-campus tidak dijadikan pilihan.
+      return [
+        for (final method in LearningMethodInfo.methods)
+          if (values.contains(method)) method,
+      ];
+    }
+    return ValueMappingEngine.preferenceChoices(
+      criterionName: criterion,
+      attributeKey: attributeKey,
+      rawValues: rawValues,
+    );
+  }
+
+  /// Opsi terpilih yang belum punya nilai untuk [criterion].
+  List<String> _missingPreferenceOptions(String criterion) {
+    return [
+      for (final option in _selectedOptions)
+        if (_specTextFor(criterion, _specsForOption(option)) == null) option,
+    ];
+  }
+
+  String? _preferenceDescription(String criterion, String value) =>
+      PreferenceInfo.valueDescription(
+        criterion,
+        value,
+        attributeKey: _attributeKeyFor(criterion),
+      );
+
+  /// Baris pratinjau mapping: (opsi, nilai mentah, skor kecocokan).
+  List<(String, String, double)> _mappingPreviewRows(
+    String criterion,
+    String preference,
+  ) {
+    final rows = <(String, String, double)>[];
+    for (final option in _selectedOptions) {
+      final raw = _specTextFor(criterion, _specsForOption(option));
+      if (raw == null) {
+        rows.add((
+          option,
+          'No data recorded',
+          ValueMappingEngine.nonMatchScore,
+        ));
+        continue;
+      }
+      final display = CriterionDataTypeClassifier.isLearningMethod(
+        criterion,
+        attributeKey: _attributeKeyFor(criterion),
+      )
+          ? (ValueMappingEngine.learningMethodOf(raw) ?? raw)
+          : raw;
+      final score = ValueMappingEngine.categoricalPreferenceScore(
+        criterionName: criterion,
+        attributeKey: _attributeKeyFor(criterion),
+        rawValue: display,
+        preference: preference,
+      );
+      rows.add((option, display, score));
+    }
+    return rows;
   }
 
   Widget _buildPrioritySliders() {
@@ -5130,6 +5944,7 @@ class _DecisionReviewDialog extends StatelessWidget {
     required this.options,
     required this.criteria,
     required this.priorities,
+    required this.preferences,
     required this.totalPriority,
   });
 
@@ -5138,6 +5953,7 @@ class _DecisionReviewDialog extends StatelessWidget {
   final List<String> options;
   final Map<String, bool> criteria;
   final Map<String, double> priorities;
+  final Map<String, String> preferences;
   final double totalPriority;
 
   @override
@@ -5245,22 +6061,37 @@ class _DecisionReviewDialog extends StatelessWidget {
                             for (final criterion in selectedCriteria)
                               Padding(
                                 padding: const EdgeInsets.only(top: 3),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      criterion,
-                                      style: AppTypography.small.copyWith(
-                                        color: AppColors.textPurple,
-                                      ),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          criterion,
+                                          style: AppTypography.small.copyWith(
+                                            color: AppColors.textPurple,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${(priorities[criterion] ?? 0).toInt()}%',
+                                          style: AppTypography.small.copyWith(
+                                            color: AppColors.textPurple,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      '${(priorities[criterion] ?? 0).toInt()}%',
-                                      style: AppTypography.small.copyWith(
-                                        color: AppColors.textPurple,
+                                    if ((preferences[criterion] ?? '')
+                                        .trim()
+                                        .isNotEmpty)
+                                      Text(
+                                        'Preference: ${preferences[criterion]}',
+                                        style: AppTypography.small.copyWith(
+                                          color: AppColors.textSecondary,
+                                          fontSize: 11,
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),

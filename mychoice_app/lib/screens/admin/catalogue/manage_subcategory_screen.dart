@@ -1831,7 +1831,6 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
   String _selectedSuggestionCategory = 'Popular';
 
   bool _showIncompleteOnly = false;
-  bool _showAllOptions = false;
   bool _isLoadingCatalog = true;
   String? _catalogError;
   String? _suggestionLoadError;
@@ -1888,8 +1887,11 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
         final unavailable = <String>{};
         for (final criterion in criteria) {
           final key = criterion.attributeKey ?? _attributeKey(criterion.name);
-          final value = key == 'harga'
-              ? item.price ?? item.attributes[key] ?? item.attributes['price']
+          final value = key == 'harga' || key == 'price'
+              ? item.price ??
+                    item.attributes[key] ??
+                    item.attributes['harga'] ??
+                    item.attributes['price']
               : item.attributes[key] ?? item.attributes[criterion.name];
           final text = value?.toString() ?? '';
           if (text.toLowerCase() == 'n/a') {
@@ -2014,13 +2016,7 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
     return _options;
   }
 
-  List<_OptionItem> get _optionsToDisplay {
-    if (_showAllOptions || _visibleOptions.length <= 3) {
-      return _visibleOptions;
-    }
-
-    return _visibleOptions.take(3).toList();
-  }
+  List<_OptionItem> get _optionsToDisplay => _visibleOptions;
 
   @override
   void dispose() {
@@ -3147,7 +3143,6 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
               onTap: () {
                 setState(() {
                   _showIncompleteOnly = false;
-                  _showAllOptions = false;
                 });
               },
             ),
@@ -3157,7 +3152,6 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
               onTap: () {
                 setState(() {
                   _showIncompleteOnly = true;
-                  _showAllOptions = false;
                 });
               },
               selectedBackground: _yellow,
@@ -3189,25 +3183,6 @@ class _ManageSubcategoryScreenState extends State<ManageSubcategoryScreen> {
                   padding: EdgeInsets.symmetric(vertical: 18),
                   child: Text('No options match this filter.'),
                 ),
-              if (_visibleOptions.length > 3) ...[
-                const Divider(height: 22),
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _showAllOptions = !_showAllOptions;
-                    });
-                  },
-                  child: Text(
-                    _showAllOptions
-                        ? 'Show less  ⌃'
-                        : 'See all ${_visibleOptions.length} options  ⌄',
-                    style: AppTypography.extraSmallSemibold.copyWith(
-                      color: _dark,
-                      fontSize: 10,
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ),

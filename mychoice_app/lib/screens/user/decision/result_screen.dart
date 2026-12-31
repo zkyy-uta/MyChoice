@@ -55,6 +55,7 @@ class ResultScreen extends StatefulWidget {
     this.criteriaMap,
     this.weights,
     this.excludedCriteria = const [],
+    this.preferences = const {},
     this.explanationService,
     this.onComparison,
     this.onAnalysis,
@@ -84,6 +85,10 @@ class ResultScreen extends StatefulWidget {
   final Map<String, Criterion>? criteriaMap;
   final Map<String, double>? weights;
   final List<String> excludedCriteria;
+
+  /// Preferensi pengguna untuk kriteria categorical, mis.
+  /// {'Learning Method': 'Self-paced'}. Dikirim ke penjelasan sebagai konteks.
+  final Map<String, String> preferences;
 
   /// Service opsional untuk test. Bila null, layar memakai repository dari
   /// provider dan konfigurasi AI build ini.
@@ -197,6 +202,7 @@ class _ResultScreenState extends State<ResultScreen> {
         subcategory: widget.subcategory,
         excludedCriteria: widget.excludedCriteria,
         priorities: _priorityWeights,
+        preferences: widget.preferences,
       );
       if (!mounted) return;
       _explanationState.value = DecisionExplanationState(

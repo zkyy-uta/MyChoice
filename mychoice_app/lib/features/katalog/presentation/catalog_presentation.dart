@@ -1,3 +1,4 @@
+import '../../decision_engine/domain/services/value_mapping_engine.dart';
 import '../domain/entities/katalog_item.dart';
 
 /// Presentation rules for the Education and Fashion catalogues.
@@ -40,14 +41,14 @@ class CatalogPresentation {
   /// Filters allowed for each Fashion subcategory. The order controls the UI.
   /// Only fields that have data in the selected subcategory are shown.
   static const Map<String, List<String>> fashionFiltersBySubcategory = {
-    'Shoes': ['size', 'color', 'brand'],
-    'Dress': ['size', 'color', 'style', 'brand'],
+    'Shoes': ['size', 'color', 'material', 'brand'],
+    'Dress': ['size', 'color', 'material', 'fit', 'style', 'brand'],
     'Bags': ['type', 'color', 'material', 'brand'],
     'Upperwear': ['size', 'color', 'material', 'fit', 'brand'],
     'Lowerwear': ['size', 'color', 'fit', 'style', 'material', 'brand'],
     'Jewelry': ['type', 'material', 'color', 'brand'],
     'Accessories': ['type', 'material', 'color', 'brand'],
-    'Outerwear': ['size', 'color', 'material', 'style', 'brand'],
+    'Outerwear': ['size', 'color', 'material', 'fit', 'style', 'brand'],
   };
 
   static const Map<String, String> filterLabels = {
@@ -178,7 +179,8 @@ class CatalogPresentation {
   }
 
   /// Learning method derived from the recorded format/location fields.
-  /// Returns Online, Offline, Hybrid, or null when nothing is recorded.
+  /// Returns Self-paced, Live online, Computer-based exam, a neutral mode
+  /// (Online, On-campus, Hybrid), or null when nothing is recorded.
   static String? learningMethod(KatalogItem item) {
     final explicit = attr(item, const [
       'method',
@@ -210,29 +212,13 @@ class CatalogPresentation {
     return _normalizeMethod(parts.join(' '));
   }
 
-  static String? _normalizeMethod(String raw) {
-    final text = raw.toLowerCase();
-    final hasOnline =
-        text.contains('online') ||
-        text.contains('remote') ||
-        text.contains('self-paced') ||
-        text.contains('video') ||
-        text.contains('e-learning');
-    final hasOffline =
-        text.contains('offline') ||
-        text.contains('on-campus') ||
-        text.contains('oncampus') ||
-        text.contains('on campus') ||
-        text.contains('in-person') ||
-        text.contains('in person') ||
-        text.contains('onsite') ||
-        text.contains('on-site') ||
-        text.contains('classroom');
-    if (hasOnline && hasOffline) return 'Hybrid';
-    if (hasOffline) return 'Offline';
-    if (hasOnline) return 'Online';
-    return null;
-  }
+  /// Learning method from a raw text such as `Format: Online` or
+  /// `Online + On-campus`. Null when no method keyword is found.
+  static String? learningMethodFromText(String? raw) =>
+      _normalizeMethod(raw ?? '');
+
+  static String? _normalizeMethod(String raw) =>
+      ValueMappingEngine.learningMethodOf(raw);
 
   static String? _value(KatalogItem item, List<String> keys) =>
       attr(item, keys);
@@ -251,9 +237,13 @@ class CatalogPresentation {
     }
 
     String? priceValue() {
-      final text = _clean(priceText);
-      if (text == null || text == '-') return rawPrice(item);
-      return text;
+      if (item.harga != null) {
+        final text = _clean(priceText);
+        if (text != null && text != '-') return text;
+      }
+      // Baris dengan harga teks saja (mis. "USD 100" atau "Rp 0").
+      return rawPrice(item) ??
+          _value(item, const ['exam_fee', 'tuition', 'fee', 'price']);
     }
 
     switch (subcategory) {
@@ -261,40 +251,34 @@ class CatalogPresentation {
         add('Provider', provider(item));
         add('Price', priceValue());
         add('Duration', _value(item, const ['duration']));
-        add(
-          'Learning materials',
-          _value(item, const [
-            'materials',
-            'learning_materials',
-            'program',
-            'tracks',
-          ]),
-        );
+        add('Level', _value(item, const ['level']));
+        add('Certificate availability', _value(item, const ['certificate']));
         add(
           'Learning method',
           learningMethod(item) ?? _value(item, const ['format']),
         );
-        add('Certificate availability', _value(item, const ['certificate']));
+        add(
+          'Learning materials',
+          _value(item, const ['materials', 'learning_materials', 'program']),
+        );
+        add('Workload', _value(item, const ['workload']));
+        add('Features', _value(item, const ['features']));
         break;
       case 'Certification':
         add('Issuing organization', provider(item));
+        add('Type', _value(item, const ['type']));
         add(
           'Examination or program fee',
-          _clean(priceText) == null || _clean(priceText) == '-'
-              ? _value(item, const ['exam_fee', 'fee', 'price'])
-              : (item.harga != null
-                    ? priceValue()
-                    : _value(item, const ['exam_fee', 'fee', 'price'])),
+          priceValue() ?? _value(item, const ['exam_fee', 'fee', 'price']),
         );
-        add(
-          'Validity period',
-          _value(item, const ['validity', 'validity_period']),
-        );
+        add('Study duration', _value(item, const ['duration']));
         add(
           'Examination method',
           _value(item, const ['exam_method', 'examination_method', 'format']) ??
               learningMethod(item),
         );
+        add('Validity period', _value(item, const ['validity', 'validity_period']));
+        add('Description', _value(item, const ['description']));
         add(
           'Requirements',
           _value(item, const [
@@ -309,10 +293,12 @@ class CatalogPresentation {
         add('Provider', provider(item));
         add('Price', priceValue());
         add('Duration', _value(item, const ['duration']));
+        add('Format', _value(item, const ['format']));
         add(
           'Curriculum',
           _value(item, const [
             'curriculum',
+            'materials',
             'tracks',
             'program',
             'learning_materials',
@@ -337,6 +323,7 @@ class CatalogPresentation {
         );
         break;
       case 'University':
+        add('Institution', provider(item));
         add(
           'Study program / major',
           _value(item, const [
@@ -356,6 +343,8 @@ class CatalogPresentation {
             'degree',
           ]),
         );
+        add('Field', _value(item, const ['field']));
+        add('Cluster', _value(item, const ['cluster']));
         add(
           'Accreditation',
           _value(item, const ['accreditation', 'akreditasi']),
@@ -363,15 +352,16 @@ class CatalogPresentation {
         add('Location', _value(item, const ['location']));
         add(
           'Tuition fees',
-          item.harga != null
-              ? priceValue()
-              : _value(item, const ['tuition', 'tuition_fee', 'price']),
+          priceValue() ?? _value(item, const ['tuition', 'tuition_fee', 'price']),
         );
+        add('Duration', _value(item, const ['duration']));
+        add('Description', _value(item, const ['description']));
         break;
       case 'Training Program':
         add('Organizer', provider(item));
         add('Price', priceValue());
         add('Duration', _value(item, const ['duration']));
+        add('Type', _value(item, const ['type']));
         add(
           'Learning materials',
           _value(item, const [
@@ -386,6 +376,24 @@ class CatalogPresentation {
           learningMethod(item) ?? _value(item, const ['format']),
         );
         add('Certificate availability', _value(item, const ['certificate']));
+        break;
+      default:
+        // Subkategori Education baru dari database tetap menampilkan semua
+        // atribut yang tersimpan, tanpa daftar kolom tetap.
+        for (final entry in item.atribut.entries) {
+          final key = entry.key.toString().trim();
+          if (key.isEmpty) continue;
+          if (const {
+            'price',
+            'harga',
+            'provider',
+            'rating',
+            'spesifikasi',
+          }.contains(key.toLowerCase())) {
+            continue;
+          }
+          add(key, entry.value?.toString());
+        }
         break;
     }
     return rows;

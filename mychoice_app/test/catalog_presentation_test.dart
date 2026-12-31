@@ -144,6 +144,89 @@ void main() {
       atribut: const {'location': 'Jakarta', 'format': 'Online'},
     );
     expect(CatalogPresentation.learningMethod(hybrid), 'Hybrid');
+
+    final selfPaced = _item(
+      category: 'Education',
+      subcategory: 'Course',
+      atribut: const {'format': 'Online self-paced'},
+    );
+    expect(CatalogPresentation.learningMethod(selfPaced), 'Self-paced');
+
+    final live = _item(
+      category: 'Education',
+      subcategory: 'Course',
+      atribut: const {'format': 'Online live / online class'},
+    );
+    expect(CatalogPresentation.learningMethod(live), 'Live online');
+
+    final exam = _item(
+      category: 'Education',
+      subcategory: 'Certification',
+      atribut: const {'format': 'Computer-based exam'},
+    );
+    expect(
+      CatalogPresentation.learningMethod(exam),
+      'Computer-based exam',
+    );
+  });
+
+  test('education detail uses the real database fields for each subcategory', () {
+    final certification = _item(
+      name: 'Cloud Exam',
+      category: 'Education',
+      subcategory: 'Certification',
+      brand: 'Cloud Provider',
+      atribut: const {
+        'type': 'Professional Certificate',
+        'format': 'Online',
+        'duration': '90 menit',
+        'price': 'USD 100',
+      },
+    );
+    final certLabels = CatalogPresentation.educationDetailFields(
+      certification,
+      'Certification',
+      priceText: '-',
+    ).map((row) => row.key).toList();
+    expect(
+      certLabels,
+      containsAll([
+        'Issuing organization',
+        'Type',
+        'Examination or program fee',
+        'Study duration',
+        'Examination method',
+      ]),
+    );
+
+    final university = _item(
+      name: 'Teknik — Universitas',
+      category: 'Education',
+      subcategory: 'University',
+      brand: 'Universitas',
+      atribut: const {
+        'study_program': 'Teknik',
+        'level': 'S1',
+        'field': 'Teknik',
+        'cluster': 'STEM',
+        'location': 'Bandung',
+      },
+    );
+    final uniLabels = CatalogPresentation.educationDetailFields(
+      university,
+      'University',
+      priceText: '-',
+    ).map((row) => row.key).toList();
+    expect(
+      uniLabels,
+      containsAll([
+        'Study program / major',
+        'Education level',
+        'Field',
+        'Cluster',
+        'Location',
+      ]),
+    );
   });
 
   testWidgets('education catalogue shows cards, detail, and Add Option', (

@@ -1,8 +1,10 @@
 import 'package:mychoice_app/features/alternative_management/domain/entities/alternative.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/entities/criterion.dart';
 import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_classifier.dart';
+import 'package:mychoice_app/features/criteria_selection/domain/services/criterion_data_type_classifier.dart';
 import 'package:mychoice_app/features/decision_engine/domain/entities/decision_matrix.dart';
 import 'package:mychoice_app/features/decision_engine/domain/services/criterion_analysis_policy.dart';
+import 'package:mychoice_app/features/decision_engine/domain/services/value_mapping_engine.dart';
 
 /// Input SAW yang sudah divalidasi: hanya kriteria yang punya nilai angka
 /// untuk SEMUA alternatif. Bobot sudah dinormalisasi ke total 100.
@@ -51,6 +53,9 @@ class SawInputBuilder {
     required List<String> selectedCriteria,
     required Map<String, double> priorities,
     Map<String, CriterionType>? criterionTypes,
+    Map<String, String>? preferences,
+    Map<String, String>? attributeKeys,
+    Map<String, CriterionDataType>? criterionDataTypes,
   }) {
     if (optionNames.length < 2 || selectedCriteria.isEmpty) return null;
 
@@ -78,32 +83,100 @@ class SawInputBuilder {
       final id = criterionId(criterionName);
       if (id.isEmpty) continue;
 
+      final attributeKey = attributeKeys?[criterionName];
+      final dataType =
+          criterionDataTypes?[criterionName] ??
+          CriterionDataTypeClassifier.typeFor(
+            criterionName,
+            attributeKey: attributeKey,
+          );
+      final preference = preferences?[criterionName]?.trim();
+      final hasPreference = preference != null && preference.isNotEmpty;
+
+      // Kriteria categorical hanya bermakna bila skor yang dihasilkan berbeda
+      // untuk setidaknya dua opsi. Dengan preferensi, opsi tanpa nilai dianggap
+      // tidak cocok (skor 1), jadi kriteria tetap dihitung bila sebagian opsi
+      // punya nilai dan sebagian belum. Tanpa preferensi, nilai mentah harus
+      // punya minimal dua pilihan berbeda.
+      if (dataType == CriterionDataType.categorical) {
+        final rawValues = [
+          for (final option in optionNames)
+            _findSpec(specsByOption[option], criterionName),
+        ];
+        final hasVariation = hasPreference
+            ? {
+                for (final raw in rawValues)
+                  ValueMappingEngine.categoricalPreferenceScore(
+                    criterionName: criterionName,
+                    attributeKey: attributeKey,
+                    rawValue: raw,
+                    preference: preference,
+                  ),
+              }.length >
+              1
+            : ValueMappingEngine.hasDistinctCategoricalValues(
+                criterionName: criterionName,
+                attributeKey: attributeKey,
+                rawValues: rawValues,
+              );
+        if (!hasVariation) {
+          excluded.add(criterionName);
+          continue;
+        }
+      }
+
       // Label deskriptif (Level, Type, Material, ...) tidak punya arah
-      // lebih baik/lebih buruk, jadi tidak dihitung dan tidak diberi bobot.
-      if (!CriterionAnalysisPolicy.canAnalyze(name: criterionName)) {
+      // lebih baik/lebih buruk. Pengecualian: kriteria categorical yang sudah
+      // punya preferensi pengguna, karena yang dinilai adalah kecocokan
+      // terhadap preferensi itu (selalu Benefit).
+      final categoricalWithPreference =
+          dataType == CriterionDataType.categorical && hasPreference;
+      final mappedByType =
+          categoricalWithPreference || dataType == CriterionDataType.boolean;
+      if (!mappedByType &&
+          !CriterionAnalysisPolicy.canAnalyze(name: criterionName)) {
         excluded.add(criterionName);
         continue;
       }
 
-      final parsed = parseCriterionValues(
-        criterion: criterionName,
-        optionNames: optionNames,
-        specsByOption: specsByOption,
-        catalogPrices: catalogPrices,
-      );
+      Map<String, double>? parsed;
+      if (dataType == CriterionDataType.categorical ||
+          dataType == CriterionDataType.boolean) {
+        parsed = _parseMappedValues(
+          criterion: criterionName,
+          dataType: dataType,
+          attributeKey: attributeKey,
+          optionNames: optionNames,
+          specsByOption: specsByOption,
+          preference: preference,
+        );
+      } else {
+        parsed = parseCriterionValues(
+          criterion: criterionName,
+          optionNames: optionNames,
+          specsByOption: specsByOption,
+          catalogPrices: catalogPrices,
+        );
+      }
       if (parsed == null || parsed.isEmpty) {
         excluded.add(criterionName);
         continue;
       }
 
-      final type =
+      var type =
           criterionTypes?[criterionName] ??
           CriterionClassifier.typeFor(criterionName);
+      // Skor hasil mapping adalah skor kecocokan: makin tinggi makin baik.
+      if (dataType == CriterionDataType.categorical ||
+          dataType == CriterionDataType.boolean) {
+        type = CriterionType.benefit;
+      }
       criteriaMap[id] = Criterion(
         id: id,
         name: criterionName,
         type: type,
         source: 'suggested',
+        dataType: dataType,
       );
       criteriaOrder.add(id);
       includedNames.add(criterionName);
@@ -164,14 +237,63 @@ class SawInputBuilder {
   }) {
     final raw = _findSpec(specs, criterion);
     final value = _parseValue(criterion, raw);
-    if (value != null && value > 0) return value;
     final normalizedName = criterion.trim().toLowerCase();
-    if (normalizedName == 'price' || normalizedName == 'harga') {
+    final isPrice = normalizedName == 'price' || normalizedName == 'harga';
+    // Harga 0 (program gratis) adalah nilai yang sah, bukan data kosong.
+    if (value != null && (value > 0 || (isPrice && value == 0))) return value;
+    if (isPrice) {
       final price = catalogPrice;
-      if (price != null && price > 0) return price;
+      if (price != null && price >= 0) return price;
     }
     return null;
   }
+
+  /// Nilai mapping untuk kriteria categorical/boolean. Null bila satu opsi
+  /// pun tidak bisa dipetakan (misal tanpa preferensi atau teks kosong).
+  static Map<String, double>? _parseMappedValues({
+    required String criterion,
+    required CriterionDataType dataType,
+    String? attributeKey,
+    required List<String> optionNames,
+    required Map<String, Map<String, String>> specsByOption,
+    String? preference,
+  }) {
+    final parsed = <String, double>{};
+    for (final option in optionNames) {
+      final raw = _findSpec(specsByOption[option], criterion);
+      var value = ValueMappingEngine.map(
+        dataType: dataType,
+        criterionName: criterion,
+        attributeKey: attributeKey,
+        rawValue: raw,
+        preference: preference,
+      );
+      if (value == null) {
+        if (dataType == CriterionDataType.categorical &&
+            (preference?.trim().isNotEmpty ?? false)) {
+          value = ValueMappingEngine.nonMatchScore;
+        } else {
+          return null;
+        }
+      }
+      parsed[option] = value;
+    }
+    return parsed.isEmpty ? null : parsed;
+  }
+
+  /// Tipe data kriteria dari nama dan atribut katalognya.
+  static CriterionDataType dataTypeFor(
+    String name, {
+    String? attributeKey,
+  }) => CriterionDataTypeClassifier.typeFor(
+    name,
+    attributeKey: attributeKey,
+  );
+
+  /// True bila kriteria membutuhkan preferensi pengguna agar bisa dihitung.
+  static bool requiresPreference(String name, {String? attributeKey}) =>
+      dataTypeFor(name, attributeKey: attributeKey) ==
+      CriterionDataType.categorical;
 
   static bool isCostCriterion(String name) =>
       CriterionClassifier.typeFor(name) == CriterionType.cost;

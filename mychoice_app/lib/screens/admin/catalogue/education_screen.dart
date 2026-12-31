@@ -97,9 +97,10 @@ class _EducationScreenState extends State<EducationScreen> {
               return catalog.criteria.any((criterion) {
                 final key = criterion.attributeKey ??
                     _attributeKey(criterion.name);
-                final value = key == 'harga'
+                final value = key == 'harga' || key == 'price'
                     ? option.price ??
                         option.attributes[key] ??
+                        option.attributes['harga'] ??
                         option.attributes['price']
                     : option.attributes[key] ??
                         option.attributes[criterion.name];
